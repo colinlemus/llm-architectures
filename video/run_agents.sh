@@ -16,6 +16,10 @@
 # Success = spec Status Implemented AND video/out/episode_<KEY>.mp4 exists. A failed episode is retried once by a
 # fresh agent that resumes from tasks.md; a second failure sets its spec Status to Blocked (spec FR-013).
 # Blocked specs are not picked up again unless named explicitly on the command line.
+# An agent that could not even start (claude CLI missing: exit 126/127) is a runner error, not an agent
+# failure, so the spec is left as it was.
+#
+# Needs: bash, the claude CLI (Claude Code) on PATH, and python3 (or python).
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -25,9 +29,12 @@ for a in "$@"; do
     --parallel=*) PAR="${a#*=}" ;;
     --dry-run) DRY=1 ;;
     --skip-permissions) SKIP=1 ;;
+    -*) echo "ERROR: unknown option $a (options: --parallel=N --dry-run --skip-permissions)" >&2; exit 2 ;;
     *) DIRS+=("${a%/}") ;;
   esac
 done
+case "$PAR" in ''|*[!0-9]*|0) echo "ERROR: --parallel needs a whole number >= 1, got '$PAR'" >&2; exit 2 ;; esac
+PY="$(command -v python3 || command -v python || true)"   # stock Debian/Ubuntu ship only python3
 if [ ${#DIRS[@]} -eq 0 ]; then
   for d in specs/0*-ep*; do
     grep -q '^\*\*Status\*\*: Draft' "$d/spec.md" 2>/dev/null && DIRS+=("$d")
@@ -83,12 +90,12 @@ finished() {   # spec Implemented and episode rendered
 
 mark_blocked() {
   local dir="$1" why="$2"
-  python - "$dir/spec.md" <<'PY'
+  "$PY" - "$dir/spec.md" <<'PY'
 import re, sys
 p = sys.argv[1]
-s = open(p).read()
+s = open(p, encoding="utf-8").read()
 s = re.sub(r"^\*\*Status\*\*: .*$", "**Status**: Blocked", s, count=1, flags=re.M)
-open(p, "w").write(s)
+open(p, "w", encoding="utf-8").write(s)
 PY
   printf '\n## Runner: Blocked (%s)\n\n%s\n' "$(date '+%Y-%m-%d %H:%M')" "$why" >> "$dir/report.md"
 }
@@ -106,6 +113,10 @@ run_one() {
     SPECIFY_FEATURE_DIRECTORY="$ROOT/$dir" SPECIFY_FEATURE_NO_PERSIST=1 VIDEO_EPISODES="$key" \
       eval claude -p '"$(prompt "$dir" "$key" "$attempt")"' --tools "Bash,Read,Edit,Write" $PERMS > "$log" 2>&1
     rc=$?
+    if [ "$rc" -eq 126 ] || [ "$rc" -eq 127 ]; then     # the agent never started: not the spec's fault
+      echo "[$(date +%H:%M:%S)] RUNNER ERROR $dir: could not start claude (exit $rc; log: $log); spec left unchanged"
+      return 1
+    fi
     if finished "$dir" "$key"; then
       echo "[$(date +%H:%M:%S)] done  $dir exit=$rc rendered (attempt $attempt)"
       if mkdir video/build/review_sample.lock 2>/dev/null; then   # first finisher = the maintainer's review sample
@@ -126,6 +137,10 @@ if [ "$DRY" = 1 ]; then
   echo "--- prompt for ${DIRS[0]} ---"; prompt "${DIRS[0]}" "$(episode_key "${DIRS[0]}")"
   exit 0
 fi
+# Check before any work: without these every agent "fails" and its spec would be marked Blocked.
+command -v claude >/dev/null 2>&1 || {
+  echo "ERROR: the claude CLI (Claude Code) not found on PATH; install it or fix PATH. No spec was changed." >&2; exit 1; }
+[ -n "$PY" ] || { echo "ERROR: neither python3 nor python is on PATH. No spec was changed." >&2; exit 1; }
 if [ "$SKIP" = 1 ]; then
   PERMS="--dangerously-skip-permissions"
 else
@@ -134,10 +149,11 @@ else
 fi
 echo "permissions: $PERMS"
 mkdir -p video/build video/build/agents
+rmdir video/build/review_sample.lock 2>/dev/null || true   # the first finisher of THIS run is the review sample
 RUNLOG="video/build/agents_run.log"     # spec 018 FR-003 reads the review sample from here
 exec > >(tee -a "$RUNLOG") 2>&1
-export ROOT PERMS
+export ROOT PERMS PY
 export -f run_one prompt episode_key finished mark_blocked
 printf '%s\n' "${DIRS[@]}" | xargs -P "$PAR" -I{} bash -c 'run_one "$1"' _ {}
 echo "all agents finished"
-python video/make_episode.py --list
+"$PY" video/make_episode.py --list

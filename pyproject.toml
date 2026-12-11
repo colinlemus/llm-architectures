@@ -1,12 +1,58 @@
+[build-system]
+# setuptools 77 is the first release that reads PEP 639 licence expressions (license = "MIT").
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
 [project]
 name = "llm-arch"
 version = "0.1.0"
-description = "Every LLM architecture idea from 'Give Me 2 Hours, I'll Make LLM Architectures Click Forever', implemented in plain NumPy with tests that prove how each one works."
+description = "Every LLM architecture idea from Zachary Huang's video 'Give Me 2 Hours, I'll Make LLM Architectures Click Forever', implemented in plain NumPy with tests that prove how each one works. An independent companion course."
+readme = "README.md"
 requires-python = ">=3.10"
+# The installed package (src/llm_arch) is code, so MIT. The guide, docs, diagrams and captions in the
+# repository are CC BY 4.0: see LICENSING.md.
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Colin Lemus" }]
+keywords = [
+    "llm", "transformer", "attention", "numpy", "education", "deep-learning",
+    "kv-cache", "rope", "mixture-of-experts", "multi-head-latent-attention", "mamba", "linear-attention",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Education",
+    "Intended Audience :: Science/Research",
+    "Natural Language :: English",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Education",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
 dependencies = ["numpy>=1.26", "matplotlib>=3.8"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+# Bookmarks and a clickable table of contents in the PDF guide (it builds without them).
+guide = ["pypdf>=4"]
+# Rendering the narrated video course. Also needs the FFmpeg program on PATH (tested with FFmpeg 8).
+video = ["kokoro>=0.9.4", "soundfile>=0.12", "pillow>=8"]
+# Running the test suite. The video tests draw still frames with Pillow; tomli reads
+# pyproject.toml on Python 3.10, which has no tomllib.
+dev = ["pytest>=8", "coverage>=7", "pillow>=8", "tomli>=1; python_version < '3.11'", "pyyaml>=6"]
+
+[project.urls]
+Homepage = "https://github.com/colinlemus/llm-architectures"
+Source = "https://github.com/colinlemus/llm-architectures"
+Issues = "https://github.com/colinlemus/llm-architectures/issues"
+Guide = "https://github.com/colinlemus/llm-architectures/blob/main/docs/LLM_Architectures_Guide.pdf"
+"Source video" = "https://www.youtube.com/watch?v=CRHeytFA65g"
+
+[tool.setuptools.packages.find]
+# Only the llm_arch library is installed; tests, scripts and the video pipeline run from the checkout.
+where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

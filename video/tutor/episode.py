@@ -13,8 +13,8 @@ import numpy as np
 from PIL import Image
 
 from . import visuals as V
-from .core import (FPS, build_srt, caption_runs, close_caption_gaps, chapters_ffmetadata, check_rect, check_speakable, ease, interp_rect,
-                   layout_beats, split_caption, split_sentences, total_duration)
+from .core import (FPS, build_srt, caption_runs, close_caption_gaps, chapters_ffmetadata, check_rect, check_speakable,
+                   concat_entry, ease, interp_rect, layout_beats, split_caption, split_sentences, total_duration)
 from .tts import SR, Narrator
 
 SENTENCE_GAP = 0.16   # seconds of silence between sentences inside a beat
@@ -158,6 +158,7 @@ def render(ep: Episode, out_path: str, narrator: Narrator, work_dir: str, stills
         print(f"wrote {len(ep.beats)} stills to {sdir}")
         return sdir
 
+    import soundfile as sf     # imported before narration so a missing package fails in seconds, not minutes
     audios, timings = narrate(ep, narrator)
     beats = layout_beats([len(a) / SR for a in audios])
     total = total_duration(beats)
@@ -169,11 +170,11 @@ def render(ep: Episode, out_path: str, narrator: Narrator, work_dir: str, stills
         track[s0:s0 + len(a)] += a
     peak = float(np.abs(track).max()) or 1.0
     track = track / peak * 0.89
-    import soundfile as sf
     wav = os.path.join(work_dir, "audio.wav")
     sf.write(wav, track[:int(total * SR)], SR)
 
-    # captions
+    # captions and chapters: always UTF-8 (the locale default is cp1252 on Windows, which has no ℓ or →,
+    # and ffmpeg reads metadata files as UTF-8)
     cues = []
     for spans, bt in zip(timings, beats):
         for text, a0, a1 in spans:
@@ -184,7 +185,7 @@ def render(ep: Episode, out_path: str, narrator: Narrator, work_dir: str, stills
                 cues.append((bt.audio_start + e0, bt.audio_start + e1, c))
     cues = close_caption_gaps(cues)
     srt = os.path.join(work_dir, "captions.srt")
-    with open(srt, "w") as fh:
+    with open(srt, "w", encoding="utf-8") as fh:
         fh.write(build_srt(cues))
 
     # chapters
@@ -193,7 +194,7 @@ def render(ep: Episode, out_path: str, narrator: Narrator, work_dir: str, stills
         if b.section and bt.start > 0:
             chap.append((bt.start, b.section))
     meta = os.path.join(work_dir, "chapters.txt")
-    with open(meta, "w") as fh:
+    with open(meta, "w", encoding="utf-8") as fh:
         fh.write(chapters_ffmetadata(ep.label, chap, total))
 
     # frames
@@ -255,17 +256,21 @@ def render(ep: Episode, out_path: str, narrator: Narrator, work_dir: str, stills
         print(f"  rendered beat {i + 1}/{len(ep.beats)}  ({el:.0f} s)", end="\r")
     print()
     lst = os.path.join(work_dir, "frames.txt")
-    with open(lst, "w") as fh:
+    with open(lst, "w", encoding="utf-8") as fh:
         for p, k in entries:
-            fh.write(f"file '{p}'\nduration {k / FPS:.6f}\n")
-        fh.write(f"file '{entries[-1][0]}'\n")
+            fh.write(f"{concat_entry(p)}\nduration {k / FPS:.6f}\n")
+        fh.write(f"{concat_entry(entries[-1][0])}\n")     # the concat demuxer ignores the last entry's duration
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", lst, "-i", wav, "-i", meta,
            "-i", srt, "-map", "0:v", "-map", "1:a", "-map", "3:s", "-map_metadata", "2", "-map_chapters", "2",
            "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-tune", "animation", "-pix_fmt", "yuv420p",
            "-r", str(FPS), "-fps_mode", "cfr", "-c:a", "aac", "-b:a", "160k", "-c:s", "mov_text",
-           "-metadata:s:s:0", "language=eng", "-movflags", "+faststart", "-shortest", out_path]
+           "-metadata:s:s:0", "language=eng", "-movflags", "+faststart", "-frames:v", str(frame_no[0]), out_path]
+    # The video ends after exactly the frames rendered above. Not -shortest: it also counts the subtitle track,
+    # which ends at the last caption, so it cut the final tail hold (0.1 to 0.6 s) off the picture and audio.
+    # Not -t either: with -fps_mode cfr, a -t cut also drops the repeated frames that hold the last picture.
+    # The audio track is already exactly `total` long.
     print(f"  encoding {len(entries)} distinct frames, {total / 60:.1f} min ...")
     subprocess.run(cmd, check=True)
     shutil.copy(srt, os.path.splitext(out_path)[0] + ".srt")

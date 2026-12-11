@@ -1,6 +1,8 @@
 # 04 · Sharing keys and values: MHA, MQA, GQA
 
-> Video 40:57–47:00 · Code: `attention.py::grouped_query_attention` · Tests: `test_05_attention.py`
+> Video 40:57–47:00 · PDF chapter 5 · Code: `attention.py::grouped_query_attention` · Tests: `test_05_attention.py`
+
+> † marks a reported claim: a fact about a specific model as reported in the video or by its developers. The tests check the arithmetic, not the claim.
 
 Sam's model has 32 query heads of 128 numbers. The question is how many **key/value heads** each token stores.
 
@@ -26,9 +28,9 @@ flowchart LR
     end
 ```
 
-* **MHA** (GPT-2, Llama 2 7B): every head has its own K and V.
+* **MHA** (GPT-2, Llama 2 7B†): every head has its own K and V.
 * **MQA**: all heads read one shared K/V. Smallest cache, costs some quality.
-* **GQA** (Llama 2 70B, every Llama 3): groups of query heads share. Llama 3 uses 8.
+* **GQA** (Llama 2 70B, every Llama 3†): groups of query heads share. Llama 3 uses 8†.
 
 The **attention compute does not change**: every query still reads every token. Only the **cache shrinks** by `n_heads / n_kv_heads`.
 

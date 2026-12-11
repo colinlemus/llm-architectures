@@ -17,7 +17,7 @@ from llm_arch.residuals import (attention_residual_input, block_attention_residu
                                 plain_residual_stream, propagate_through_junctions, sinkhorn_knopp)
 
 from .draw import COL, INK, MUTED, arrow, box, cbox, grid, ican, label, plot_axes, plus, split, tint
-from .layout import Doc
+from .layout import Doc, escape_markup
 
 GB = 1e9
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -53,7 +53,7 @@ def residual_stream(doc: Doc):
                f"The stream ends {norms[-1]:.1f}× longer than any edit, so a late edit moves it by only "
                f"~{100 / norms[-1]:.0f} %.")
     doc.callout("test", None, "`test_plain_stream_keeps_growing_so_each_edit_becomes_a_sliver`.")
-    doc.para("Kimi's paper points out that the plain stream is itself a crude kind of linear attention running "
+    doc.para("Kimi's paper† points out that the plain stream is itself a crude kind of linear attention running "
              "*across layers*: every layer's output is summed with weight 1. That suggests two fixes: give the "
              "stream more room (hyper-connections), or let layers choose what to read (attention residuals).")
 
@@ -84,9 +84,9 @@ def residual_stream(doc: Doc):
                 "lane 2 receives none of the edit and lane 3 half of it.")
     doc.para("The danger is the junction. If J amplifies even a little, say a factor of 1.1, then after 60 layers "
              "the signal is 1.1⁶⁰ ≈ 300× bigger. In DeepSeek's 27 B test the signal grew about **3000×** and "
-             "training became unstable.")
+             "training became unstable†.")
 
-    doc.section("12.3  mHC: only allow junctions that cannot amplify (DeepSeek V4)")
+    doc.section("12.3  mHC: only allow junctions that cannot amplify (DeepSeek V4†)")
     doc.para("Manifold-constrained hyper-connections require every junction to be **doubly stochastic**: no negative "
              "entries, every row sums to 1 and every column sums to 1. Such a matrix can only shuffle and average "
              "lanes, so it can never make the total bigger (its largest stretch factor, the spectral norm, is 1). "
@@ -123,7 +123,8 @@ def residual_stream(doc: Doc):
                           color=COL["out"] if abs(cs[c_] - 1) < 0.01 else COL["warn"])
         label(ax, 5.0, top - 4 * c - 0.42, "small numbers: row sums (right) and column sums (below); green = 1.00", fs=6.6,
               italic=True)
-    doc.figure(fig_sk, 1.6, "Sinkhorn-Knopp on a real 4 × 4 junction (`sinkhorn_knopp`, 500 rounds in the code). "
+    doc.figure(fig_sk, 1.6, "Sinkhorn-Knopp on a real 4 × 4 junction (`sinkhorn_knopp` repeats steps 2-3 until the "
+               "sums settle). "
                f"Result is doubly stochastic: {is_doubly_stochastic(J)}; spectral norm {np.linalg.norm(J, 2):.3f}.")
     gg = np.random.default_rng(0)
     n, depth = 4, 64
@@ -142,13 +143,13 @@ def residual_stream(doc: Doc):
     doc.figure(fig_explode, 2.1, f"Each unconstrained junction is only slightly above the identity, yet after 64 "
                f"layers the signal is {free[-1] / free[0]:,.0f}× bigger. The mHC version never grows "
                f"(ends at {mhc[-1] / mhc[0]:.2f}×).")
-    doc.para("DeepSeek V4 uses mHC with 4 lanes; it costs about **7 % more training time**.")
+    doc.para("DeepSeek V4 uses mHC with 4 lanes; it costs about **7 % more training time**†.")
     doc.callout("test", None, ["`test_sinkhorn_makes_a_doubly_stochastic_junction`",
                                "`test_doubly_stochastic_junctions_never_amplify`",
                                "`test_unconstrained_junctions_explode_but_mhc_stays_stable`: > 1000× vs never above 1×.",
                                "`test_junction_must_be_square`"])
 
-    doc.section("12.4  Attention residuals: each layer chooses what to read (Kimi K3)")
+    doc.section("12.4  Attention residuals: each layer chooses what to read (Kimi K3†)")
     doc.para("Instead of summing every earlier output with weight 1, let each layer **attend over the earlier "
              "layers**. Layer l has one learned query; the earlier layers' outputs (normalised) are the keys and "
              "the raw outputs are the values. The softmax shares add up to 1, so the input never blows up, and an "
@@ -176,10 +177,10 @@ def residual_stream(doc: Doc):
         ax.bar([f"B{i + 1}" for i in range(nb)], w_blk, color=COL["kv"])
         ax.set_ylim(0, 1.1)
     doc.figure(fig_attres, 2.05, f"Weights from `attention_residual_input`: a query aligned with layer 1's output "
-               f"puts {w_pick[1]:.0%} of the input on it. Kimi K3 sums outputs in blocks and attends over blocks to "
-               "keep the cost small.")
-    doc.para("Kimi K3's result: it matched a baseline trained with **1.25× the compute**, for under **2 % slower** "
-             "inference.")
+               f"puts {w_pick[1]:.0%} of the input on it. Kimi K3 reportedly† sums outputs in blocks and attends over "
+               "blocks to keep the cost small.")
+    doc.para("Kimi K3's reported result†: it matched a baseline trained with **1.25× the compute**, for under "
+             "**2 % slower** inference.")
     doc.callout("test", None, ["`test_attention_residual_weights_are_shares_that_sum_to_one`",
                                "`test_a_layer_can_reach_back_and_pick_an_early_layer`",
                                "`test_attention_residual_input_stays_bounded_unlike_the_plain_sum`",
@@ -258,8 +259,8 @@ def lookup_and_output(doc: Doc):
         "appear are read (one row per table per token), so the tables can live in ordinary host RAM, not GPU memory.",
         "**No layer is skipped**: Engram adds to the stream, it never replaces it. Early layers are simply freed from "
         "rebuilding familiar phrases.",
-        "A 27 B model with Engram beat an MoE with the same parameters and compute. DeepSeek V4.1 Flash carries "
-        "**196 B parameters** of Engram tables.",
+        "A 27 B model with Engram beat an MoE with the same parameters and compute†. DeepSeek V4.1 Flash carries "
+        "**196 B parameters** of Engram tables†.",
     ])
     doc.callout("test", None, ["`test_hash_is_deterministic_and_in_range`",
                                "`test_same_phrase_reads_the_same_row_anywhere_in_the_text`",
@@ -272,7 +273,7 @@ def lookup_and_output(doc: Doc):
              "therefore costs almost nothing extra. Multi-token prediction (MTP) exploits this:")
     doc.steps([
         "**Draft.** Small extra layers guess the next few tokens cheaply (DeepSeek V3: 1 extra layer; StepFun "
-        "Step 5 preview: 3).",
+        "Step 5 preview: 3†).",
         "**Verify.** The main model runs **one** pass over context + drafts. Because attention is causal, that single "
         "pass gives its own prediction after every prefix.",
         "**Accept** drafts while they match the main model's predictions.",
@@ -345,11 +346,11 @@ def lookup_and_output(doc: Doc):
 
     doc.section("13.3  Diffusion: fill a whole block of text at once")
     doc.para("Every model so far writes left to right. **Diffusion** text models (Google's Gemini Diffusion / "
-             "Diffusion Gemma) start from a canvas of **256 [MASK] placeholders** and refine it:")
+             "Diffusion Gemma†) start from a canvas of **256 [MASK] placeholders** and refine it:")
     doc.steps([
         "**Predict** a token for every masked position at once (one forward pass).",
         "**Keep** the predictions the model is most sure about; leave the rest masked.",
-        "**Repeat** (Diffusion Gemma uses up to 48 steps) until the canvas is full.",
+        "**Repeat** (Diffusion Gemma uses up to 48 steps†) until the canvas is full.",
         "**Commit** the finished canvas to the KV cache and start the next canvas.",
     ])
     tgt = np.arange(32) % 90
@@ -370,7 +371,7 @@ def lookup_and_output(doc: Doc):
     doc.figure(fig_diff, 1.95, f"`masked_diffusion_decode` on a 32-token canvas in {steps} steps: 4 new tokens "
                "(dark) per pass, chosen where the model is most confident. A filled token is never un-filled.")
     doc.para("Google reports **15-20 tokens per forward pass** and over **1,100 tokens per second** for a single "
-             "user on one H100.")
+             "user on one H100†.")
     doc.callout("test", None, ["`test_diffusion_fills_the_whole_canvas_in_few_passes`: 256 tokens in 16 passes.",
                                "`test_each_step_keeps_the_surest_tokens_and_never_unfills`",
                                "`test_diffusion_validates_steps`"])
@@ -423,25 +424,28 @@ def frontier_chapter(doc: Doc):
             yy = y - (gi // 4) * 0.3
             ax.add_patch(mp.Circle((xx, yy), 0.08, fc=GROUP_COL[gk], ec="none"))
             label(ax, xx + 0.15, yy, nm, fs=6.8, ha="left")
-    doc.figure(fig_matrix, 4.75, "The swap matrix, drawn from `frontier.MODELS` (the video's claims). Colour = which "
+    doc.figure(fig_matrix, 4.75, "The swap matrix, drawn from `frontier.MODELS`: every row is a claim reported in the "
+               "video†, not something this project measured. Colour = which "
                "part of the budget the swap targets. rope / rmsnorm / swiglu are marked as the near-universal "
                "post-GPT-2 basics; moe for every model the video groups under \"nearly all use experts\".")
     doc.callout("test", None, ["`test_every_swap_name_is_known`, `test_swap_matrix_has_a_row_per_model`",
                                "`test_active_parameters_never_exceed_total`"])
     doc.section("14.2  Highlights")
+    doc.para("Every model fact below is a reported claim† from the video; the arithmetic on it (GB, shares) is "
+             "computed by the code.")
     llama = budgets.kv_cache_bytes_per_token(32, 8, 128) * budgets.LONG_CONTEXT / GB
     flash = frontier.MODELS["DeepSeek V4 Flash"]["kv_bytes_per_token"] * budgets.LONG_CONTEXT / GB
     doc.bullets([
         "**DeepSeek V4 Pro** stacks nearly every swap: 4 residual lanes (mHC), compressed sparse attention beside a "
-        "window, one shared KV head, 6 of 384 experts per token. **1.6 T total, 49 B per token.**",
-        f"**DeepSeek V4 Flash** stores about 3,500 bytes of KV cache per token, so a full 131,072-token conversation "
+        "window, one shared KV head, 6 of 384 experts per token. **1.6 T total, 49 B per token.**†",
+        f"**DeepSeek V4 Flash** stores about 3,500 bytes of KV cache per token†, so a full 131,072-token conversation "
         f"needs {flash:.2f} GB, against {llama:.1f} GB for Llama 3.1 8B. The catch: its 284 B parameters need more "
         "than one GPU just to sit in memory. Sam's next step is a bigger server, not a bigger cache.",
         "**MiniMax** left linear attention after M1's hybrid, went back to full attention in M2, and made it "
-        "block-sparse in M3.",
-        f"**Kimi K3** is the biggest: 2.8 T parameters, 896 experts with 16 picked, 104 B active, about 1 weight in "
+        "block-sparse in M3†.",
+        f"**Kimi K3** is the biggest: 2.8 T parameters, 896 experts with 16 picked, 104 B active†, about 1 weight in "
         f"{1 / frontier.active_fraction('Kimi K3'):.0f} per token.",
-        "**Gemma 4** is the dense one: every token pays for all 31 B weights.",
+        "**Gemma 4** is the dense one: every token pays for all 31 B weights†.",
     ])
 
     def fig_kv(fig, rect):
@@ -462,13 +466,13 @@ def frontier_chapter(doc: Doc):
     doc.callout("test", None, ["`test_deepseek_v4_flash_kv_cache_is_under_half_a_gigabyte_vs_17_for_llama`",
                                "`test_kimi_k3_uses_about_one_weight_in_27_per_token`", "`test_gemma_4_is_the_dense_one`"])
     doc.section("14.3  Reading a model's config file")
-    doc.para("Open any model's config.json and the swaps are named directly. Each field maps to a chapter and a "
-             "budget:")
-    doc.table(["config field", "chapter", "budget it controls"], [
+    doc.para("Open a model's config.json and most swaps are named directly. Field names differ between model "
+             "families, so read the names below as typical examples; each maps to a chapter and a budget:")
+    doc.table(["config field (typical name)", "chapter", "budget it controls"], [
         ["num_key_value_heads", "5 MHA / GQA / MQA", "KV cache"],
         ["kv_lora_rank (512)", "6 MLA", "KV cache"],
         ["sliding_window", "7 windows", "KV cache + attention FLOPs"],
-        ["linear_attn_layers / layer types", "8 linear + hybrids", "KV cache"],
+        ["a per-layer list of layer types (name varies)", "8 linear + hybrids", "KV cache"],
         ["index_topk (2048)", "9 DSA", "attention FLOPs"],
         ["n_routed_experts (896), num_experts_per_tok", "10-11 MoE", "compute vs weight memory"],
         ["num_nextn_predict_layers", "13 MTP", "passes per reply"],
@@ -491,13 +495,15 @@ def frontier_chapter(doc: Doc):
 
 # =========================================================================== appendices
 def collect_tests():
-    """(file, test name, docstring or "") for every top-level test function in tests/."""
+    """(file, test name, docstring or "", parametrized?) for every top-level test function in the numbered test
+    files of tests/. The video pipeline's tests check the course build, not any claim in this guide, so they are
+    left out of Appendix A."""
     tdir = os.path.join(ROOT, "tests")
     out = []
     for fn in sorted(os.listdir(tdir)):
-        if not (fn.startswith("test_") and fn.endswith(".py")):
+        if not re.match(r"test_\d+_\w+\.py$", fn) or "video" in fn:
             continue
-        with open(os.path.join(tdir, fn)) as fh:
+        with open(os.path.join(tdir, fn), encoding="utf-8") as fh:
             tree = ast.parse(fh.read())
         for node in tree.body:
             if isinstance(node, ast.FunctionDef) and node.name.startswith("test_"):
@@ -513,9 +519,12 @@ def appendix_tests(doc: Doc):
     tests = collect_tests()
     doc.chapter("A", "Every test, in plain words", "Generated from tests/ with Python's ast module",
                 tags=("pytest", f"{len(tests)} test functions"))
-    doc.para(f"The guide's claims are backed by {len(tests)} test functions (some run several cases, marked "
+    doc.para(f"The guide's mechanisms are backed by {len(tests)} test functions (some run several cases, marked "
              "*×n*). Most names are already sentences; where a test has a docstring it is printed under the name. "
-             "Run them all with `python -m pytest`, or one file with `python -m pytest tests/test_06_mla.py -v`.")
+             "Run them all with `python -m pytest`, or one file with `python -m pytest tests/test_06_mla.py -v`. "
+             "The video pipeline has its own tests, which are not listed here.")
+    doc.para("Where a test uses a real model's published numbers (marked † in the chapters), it checks the "
+             "arithmetic on those numbers, not the numbers themselves.")
     by_file: dict[str, list] = {}
     for fn, nm, desc, params in tests:
         by_file.setdefault(fn, []).append((nm, desc, params))
@@ -530,7 +539,8 @@ def appendix_tests(doc: Doc):
             head, _, body = it.partition("\n")
             doc.bullets([head], size=8.2)
             if body:
-                doc.para(body.replace("$", "\\$"), size=8.2, color=MUTED, indent=0.2, after=0.04)
+                # Docstrings are code-ish text ("k=dt*B"): escape *, $ and ` so they print exactly as written.
+                doc.para(escape_markup(body), size=8.2, color=MUTED, indent=0.2, after=0.04)
 
 
 GLOSSARY = [
@@ -589,10 +599,12 @@ def appendix_formulas(doc: Doc):
     doc.chapter("C", "Formula cheat sheet", "The equations of the guide, in order",
                 tags=("formulas",))
     items = [
-        ("Attention (Ch 1)", r"\mathrm{Attn}(Q,K,V) = \mathrm{softmax}\left(\frac{QK^{\top}}{\sqrt{d_h}} + M\right)V"),
-        ("Weights FLOPs per token (Ch 2)", r"\mathrm{FLOPs} \approx 2N_{active} + 4\,L\,H\,d_h\,t"),
-        ("KV cache per token (Ch 2)", r"\mathrm{bytes} = 2 \cdot L \cdot H_{kv} \cdot d_h \cdot \mathrm{bytes\ per\ number}"),
-        ("RoPE angle (Ch 3)", r"\theta_i = \mathrm{base}^{-2i/d_h},\qquad \mathrm{angle} = m\,\theta_i"),
+        # hd = head dimension, the symbol the notation table and every chapter use.
+        ("Attention (Ch 1)", r"\mathrm{Attn}(Q,K,V) = \mathrm{softmax}\left(\frac{QK^{\top}}{\sqrt{hd}} + M\right)V"),
+        # weights (2 per active parameter) plus attention over t past tokens, so not "weights FLOPs" only
+        ("FLOPs per token (Ch 2)", r"\mathrm{FLOPs} \approx 2N_{active} + 4\,L\,H\,hd\,t"),
+        ("KV cache per token (Ch 2)", r"\mathrm{bytes} = 2 \cdot L \cdot H_{kv} \cdot hd \cdot \mathrm{bytes\ per\ number}"),
+        ("RoPE angle (Ch 3)", r"\theta_i = \mathrm{base}^{-2i/hd},\qquad \mathrm{angle} = m\,\theta_i"),
         ("RMSNorm (Ch 3)", r"\mathrm{RMSNorm}(x) = \frac{x}{\sqrt{\mathrm{mean}(x^2) + \epsilon}}\odot g"),
         ("SwiGLU (Ch 3)", r"\mathrm{MLP}(x) = \left(\mathrm{SiLU}(xW_{gate}) \odot xW_{up}\right)W_{down}"),
         ("Online softmax (Ch 4)", r"m' = \max(m, \max_j s_j),\quad \ell' = \ell\,e^{m-m'} + \sum_j e^{s_j-m'}"),

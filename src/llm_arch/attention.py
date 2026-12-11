@@ -9,7 +9,9 @@ Key/value sharing (how much each token stores in the KV cache):
 * MHA - every query head has its own K/V head        (GPT-2, Llama 2 7B)
 * GQA - groups of query heads share one K/V head     (Llama 2 70B, all of Llama 3)
 * MQA - all query heads share a single K/V head
-The attention math is unchanged; only the cache shrinks by n_heads / n_kv_heads.
+The per-head softmax/score math is unchanged; the cache (and the K/V projection
+weights) shrink by n_heads / n_kv_heads. Heads in a group are forced to read the same
+keys and values, which is a modelling change, not a free lunch.
 
 FlashAttention: the SAME softmax attention, computed tile by tile with an online
 softmax so the (T x T) score matrix never exists in memory at once.
@@ -18,24 +20,28 @@ from __future__ import annotations
 
 import numpy as np
 
-from .common import as_array, causal_mask, require, scaled_dot_product_attention
+from .common import as_array, causal_mask, require, require_int, scaled_dot_product_attention
 
 
 # ---------------------------------------------------------------------------- masks
 def sliding_window_mask(t: int, window: int) -> np.ndarray:
-    require(window >= 1, "window must be >= 1")
+    window = require_int("window", window, 1)
+    mask = causal_mask(t)
     i, j = np.indices((t, t))
-    return causal_mask(t) & (i - j < window)
+    return mask & (i - j < window)
 
 
 def chunked_mask(t: int, chunk: int) -> np.ndarray:
-    require(chunk >= 1, "chunk must be >= 1")
+    chunk = require_int("chunk", chunk, 1)
+    mask = causal_mask(t)
     i, j = np.indices((t, t))
-    return causal_mask(t) & (i // chunk == j // chunk)
+    return mask & (i // chunk == j // chunk)
 
 
 # ---------------------------------------------------------------- MHA / GQA / MQA
 def split_heads(x, n_heads: int):
+    x = as_array("x", x, 2)
+    n_heads = require_int("n_heads", n_heads, 1)   # before the modulo: 0 would divide by zero
     t, width = x.shape
     require(width % n_heads == 0, f"width {width} not divisible by {n_heads} heads")
     return x.reshape(t, n_heads, width // n_heads).transpose(1, 0, 2)
@@ -52,8 +58,11 @@ def grouped_query_attention(x, W_q, W_k, W_v, W_o, n_heads: int, n_kv_heads: int
     Returns (output (T, d), cache) where cache holds what must be stored per token.
     """
     x = as_array("x", x, 2)
-    require(n_kv_heads >= 1 and n_heads % n_kv_heads == 0,
+    n_heads = require_int("n_heads", n_heads, 1)
+    n_kv_heads = require_int("n_kv_heads", n_kv_heads, 1)
+    require(n_heads % n_kv_heads == 0,
             f"n_heads ({n_heads}) must be a positive multiple of n_kv_heads ({n_kv_heads})")
+    W_q, W_k, W_v, W_o = (as_array(n, W, 2) for n, W in (("W_q", W_q), ("W_k", W_k), ("W_v", W_v), ("W_o", W_o)))
     q = split_heads(x @ W_q, n_heads)
     k = split_heads(x @ W_k, n_kv_heads)
     v = split_heads(x @ W_v, n_kv_heads)
@@ -79,10 +88,12 @@ def flash_attention(q, k, v, causal: bool = True, block_q: int = 16, block_k: in
     Returns (output, stats) where stats reports the largest score tile ever held.
     """
     q, k, v = as_array("q", q, 2), as_array("k", k, 2), as_array("v", v, 2)
-    require(block_q >= 1 and block_k >= 1, "block sizes must be >= 1")
+    block_q, block_k = require_int("block_q", block_q, 1), require_int("block_k", block_k, 1)
     require(q.shape[1] == k.shape[1] and k.shape[0] == v.shape[0], "shape mismatch")
     tq, tk = q.shape[0], k.shape[0]
     require(not causal or tq == tk, "causal flash attention expects self-attention (Tq == Tk)")
+    require(q.shape[1] > 0, "head dim must be > 0 (scores are scaled by 1/sqrt(head dim))")
+    require(tq == 0 or tk > 0, "need at least one key to attend to")
     scale = 1.0 / np.sqrt(q.shape[1])
     out = np.zeros((tq, v.shape[1]))
     max_tile, tiles_computed, tiles_skipped = 0, 0, 0

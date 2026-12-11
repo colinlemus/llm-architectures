@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .common import as_array, require
+from .common import as_array, require, require_int
 
 
 def add_learned_positions(x, table):
@@ -30,6 +30,7 @@ def add_learned_positions(x, table):
 
 def rope_inv_freq(head_dim: int, base: float = 10_000.0) -> np.ndarray:
     """One angular speed per pair of dimensions: base^(-2i/d). Pair 0 is the fastest."""
+    head_dim = require_int("head_dim", head_dim)
     require(head_dim > 0 and head_dim % 2 == 0, f"RoPE needs an even head_dim, got {head_dim}")
     require(base > 1, "base must be > 1")
     return base ** (-np.arange(0, head_dim, 2, dtype=np.float64) / head_dim)
@@ -44,6 +45,8 @@ def llama3_scale_inv_freq(inv_freq, factor: float = 8.0, low_freq_factor: float 
     * in between                                             -> smooth blend
     """
     inv_freq = as_array("inv_freq", inv_freq, 1)
+    require(np.all(inv_freq > 0), "inv_freq must be positive (each pair turns at some speed)")
+    require(original_max_len > 0, f"original_max_len must be > 0, got {original_max_len}")
     require(factor >= 1 and high_freq_factor > low_freq_factor > 0, "invalid scaling factors")
     low_wavelen = original_max_len / low_freq_factor
     high_wavelen = original_max_len / high_freq_factor
@@ -59,10 +62,12 @@ def apply_rope(x, positions, inv_freq=None, base: float = 10_000.0):
     x: (..., T, d)  positions: (T,)
     """
     x = as_array("x", x)
+    require(x.ndim >= 2, f"x must be (..., T, d), got shape {x.shape}")
     d = x.shape[-1]
+    require(d > 0 and d % 2 == 0, f"RoPE rotates pairs, so the head dim must be even, got {d}")
     inv_freq = rope_inv_freq(d, base) if inv_freq is None else as_array("inv_freq", inv_freq, 1)
     require(inv_freq.size == d // 2, "inv_freq must have head_dim/2 entries")
-    positions = np.asarray(positions, dtype=np.float64)
+    positions = as_array("positions", positions, 1)
     require(positions.shape == (x.shape[-2],), f"positions must have shape ({x.shape[-2]},)")
     angles = positions[:, None] * inv_freq[None, :]
     cos, sin = np.cos(angles), np.sin(angles)

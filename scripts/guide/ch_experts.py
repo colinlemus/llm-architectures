@@ -57,7 +57,7 @@ def moe(doc: Doc):
     manual = sum(w[0, j] * experts[idx[0, j]](x)[0] for j in range(2))
     doc.steps([
         "**Score every expert.** The router is one small matrix: logits = x·W_r, one number per expert.",
-        "**Pick the top k.** Mixtral keeps the 2 largest logits.",
+        "**Pick the top k.** Mixtral keeps the 2 largest logits†.",
         "**Weight them.** Softmax over just those 2 logits gives two weights that add to 1.",
         "**Run only the chosen experts** on the token and add their outputs, multiplied by the weights.",
     ])
@@ -132,18 +132,19 @@ def moe(doc: Doc):
             ax.text(v / 1e9 + 0.5, i, f"{v / 1e9:.1f} B", va="center", fontsize=8, fontweight="bold")
         ax.set_xlim(0, 55)
         ax.legend(fontsize=7, frameon=False, loc="lower right")
-    doc.figure(fig_tot, 1.8, "Mixtral holds 46.7 B weights in memory but each token computes with only 12.9 B, "
-               "about the cost of a 13 B dense model.")
+    doc.figure(fig_tot, 1.8, f"With its published configuration†, Mixtral holds {mix['total'] / 1e9:.1f} B weights in "
+               f"memory but each token computes with only {mix['active'] / 1e9:.1f} B, about the cost of a 13 B dense "
+               "model.")
     doc.callout("test", None, "`test_mixtral_total_vs_active_parameters`: 46.7 B total, 12.9 B active, counted "
                 "matrix by matrix.")
-    doc.table(["model", "total", "active per token", "note"], [
+    doc.table(["model†", "total", "active per token", "note"], [
         ["Mixtral 8×7B", "46.7 B", "12.9 B", "8 experts, top-2"],
         ["Llama 4 Maverick", "400 B", "17 B", "Meta's first MoE; Llama 3 stayed dense on purpose for training stability"],
         ["Kimi K3", "2.8 T (≈ 5.6 TB in BF16)", "104 B", "896 experts, 16 picked"],
     ], widths=[1.5, 1.6, 1.2, 2.7])
     doc.section("10.3  Do experts specialise by topic?")
     doc.para("It is tempting to imagine a \"heart doctor\" expert and an \"eye doctor\" expert. Mixtral's team "
-             "looked and found no clean topic split: routing follows the *shape* of the text (syntax, code "
+             "looked and found no clean topic split†: routing follows the *shape* of the text (syntax, code "
              "indentation, punctuation) more than its subject.")
     doc.callout("warn", "The catch", "Memory. All experts must be resident, so a big MoE needs several GPUs just to "
                 "hold its weights, even though each token touches only a few of them. MoE trades budget 1 for budget 2.")
@@ -188,14 +189,14 @@ def better_experts(doc: Doc):
         ax.bar(names, vals, color=COL["mlp"])
         for i, v in enumerate(vals):
             ax.text(i, v + 15, str(v), ha="center", fontsize=7.5)
-    doc.figure(fig_count, 1.9, "Experts per layer, as given in the video.")
+    doc.figure(fig_count, 1.9, "Experts per layer, as reported in the video†.")
 
     doc.section("11.2  The shared expert: a front desk every token visits")
     doc.para("Some knowledge, such as grammar, is needed by every token. With routed experts only, it would be "
              "re-learned inside many experts. A **shared expert** that every token always visits holds it once, and "
              "the routed experts are free to specialise. DeepSeek V3: 256 routed experts + 1 shared, 8 picked per "
-             "token, giving **671 B total / 37 B active**. A 16 B DeepSeekMoE matched Llama 2 7B with about 40 % of "
-             "the compute.")
+             "token, giving **671 B total / 37 B active**†. A 16 B DeepSeekMoE matched Llama 2 7B with about 40 % of "
+             "the compute†.")
 
     def fig_shared(fig, rect):
         ax, H = ican(fig, rect)
@@ -214,8 +215,8 @@ def better_experts(doc: Doc):
         arrow(ax, (7.65, cy - 0.45), (8.25, cy - 0.1))
         cbox(ax, 9.4, cy, 0.9, 0.5, "output", "out", fs=7.5)
         arrow(ax, (8.6, cy), (8.95, cy))
-    doc.figure(fig_shared, 1.75, "DeepSeek V3's MoE layer: one shared expert for everything common, eight routed "
-               "experts for everything specific.")
+    doc.figure(fig_shared, 1.75, "DeepSeek V3's MoE layer as reported†: one shared expert for everything common, eight "
+               "routed experts for everything specific.")
     doc.callout("test", None, "`test_shared_expert_sees_every_token`: every token gets exactly 2 routed + 1 shared "
                 "expert call, and removing the shared expert subtracts exactly its output.")
 
@@ -282,16 +283,16 @@ def better_experts(doc: Doc):
     doc.figure(fig_bal, 2.15, "The same simulation as the test: a router that strongly favours experts 1 and 2. "
                f"Imbalance drops from {before.max() / before.mean():.2f}× to {after.max() / after.mean():.2f}× "
                "(dashed line = perfectly even).")
-    doc.para("DeepSeek found better models *and* better balance with this method. It is now used by DeepSeek, Kimi, "
-             "GLM, MiniMax and StepFun.")
+    doc.para("DeepSeek reports better models *and* better balance with this method†. It is now used by DeepSeek, "
+             "Kimi, GLM, MiniMax and StepFun†.")
     doc.callout("test", None, ["`test_bias_changes_who_is_picked_but_never_how_much_they_count`",
                                "`test_aux_loss_free_balancing_evens_out_a_lopsided_router`"])
 
     doc.section("11.4  Zero experts (Meituan LongCat)")
     doc.para("A comma does not need the same math as a hard technical word. LongCat 2.5 adds **128 zero experts** "
-             "beside 768 real ones. A zero expert has no weights and hands the token back unchanged, so it costs no "
+             "beside 768 real ones†. A zero expert has no weights and hands the token back unchanged, so it costs no "
              "compute and no memory. The router learns to send easy tokens there, so easy tokens spend less. "
-             "LongCat Flash (560 B) activates between 18.6 B and 31.3 B per token, about 27 B on average.")
+             "LongCat Flash (560 B) activates between 18.6 B and 31.3 B per token, about 27 B on average†.")
     gz = np.random.default_rng(2)
     xz = gz.normal(size=(6, 8))
     ex = [make_swiglu_expert(8, 16, seed=s) for s in range(4)]
@@ -333,6 +334,6 @@ def better_experts(doc: Doc):
         ax.text(400, 8, "1 weight in 27", fontsize=6.5, color=COL["grey"])
         ax.set_xscale("log")
         ax.set_yscale("log")
-    doc.figure(fig_trend, 2.5, "Total parameters went from 47 B to 2.8 T while active parameters grew only from "
+    doc.figure(fig_trend, 2.5, "Reported sizes†: total parameters went from 47 B to 2.8 T while active parameters grew only from "
                "~13 B to 104 B. Many models now use about 1 weight in 20-30 per token.")
     _ = (box, label, heat)

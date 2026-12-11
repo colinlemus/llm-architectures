@@ -17,9 +17,16 @@ from llm_arch.sinks import attention_with_learned_sink, gated_attention, streami
 from .draw import (COL, INK, MUTED, arrow, box, cbox, grid, heat, heat_axes, ican, label, plot_axes, plus, split,
                    tint)
 from .layout import Doc
+from .recipes import gemma_style_kv_bytes
 
 GB = 1e9
 CFG = budgets.LLAMA_3_1_8B
+SAM_WEIGHT_BYTES = budgets.weight_memory_bytes(budgets.dense_param_breakdown(CFG)["total"])   # 16.06 GB in BF16
+
+
+def sam_mla_bytes_per_token() -> float:
+    """KV cache per token if Sam's 32-layer model used DeepSeek-style MLA: 32 layers x (512 + 64) values x 2 bytes."""
+    return CFG.n_layers * mla_values_per_token_per_layer(512, 64) * budgets.BF16
 
 
 def _mask_panel(fig, rect, m, title, color="Blues"):
@@ -37,7 +44,7 @@ def _mask_panel(fig, rect, m, title, color="Blues"):
 def better_parts(doc: Doc):
     doc.chapter("3", "Better parts: positions, norms, MLP", "Video 21:36-32:02 · positions.py · norms.py · mlp.py",
                 tags=("RoPE", "Llama 3.1 scaling", "NoPE", "RMSNorm", "QK-Norm", "SwiGLU", "no biases"))
-    doc.para("Between GPT-2 (2019) and Llama 3 (2024) almost every lab made the same four small swaps. None of them "
+    doc.para("Between GPT-2 (2019) and Llama 3 (2024†) almost every lab made the same four small swaps. None of them "
              "changes the block's shape; each one is simply a better version of an existing part.")
     doc.table(["part", "GPT-2 (2019)", "Llama-style (2023 onward)", "why"], [
         ["positions", "learned table, added once at the entrance", "RoPE inside every layer (NoPE in some)",
@@ -136,8 +143,9 @@ def better_parts(doc: Doc):
                                     for i in range(8)])
         ax.set_yscale("log")
     doc.figure(fig_clock, 2.35, "The same arrow at different positions. Pair 0 (the \"second hand\") turns about "
-               "a radian per token, so it tells neighbours apart. Pair 6 (the \"hour hand\") needs 200 tokens to turn "
-               "as far, so it tells far-apart tokens apart.")
+               f"a radian per token, so it tells neighbours apart. Pair 6 (the \"hour hand\") turns "
+               f"{inv[6]:.3f} radians per token, so it needs {inv[0] / inv[6]:,.0f} tokens to turn as far, and it "
+               "tells far-apart tokens apart.")
     gq = np.random.default_rng(2)
     qv, kv = gq.normal(size=16), gq.normal(size=16)
     n = 12
@@ -162,7 +170,7 @@ def better_parts(doc: Doc):
 
     doc.subsection("Stretching the context: Llama 3.1's RoPE scaling")
     doc.para("A model trained on 8,192-token texts has never seen the slow pairs turn further than they do in "
-             "8,192 positions. Llama 3.1 reaches 131,072 tokens by **slowing only the slow hands by 8×**, so long "
+             "8,192 positions. Llama 3.1† reaches 131,072 tokens by **slowing only the slow hands by 8×**, so long "
              "distances map back into angles the model has seen, while the fast hands (local detail) stay untouched, "
              "with a smooth blend in between. A short round of training on long text finishes the job.")
     base_inv = rope_inv_freq(128, base=500_000.0)
@@ -180,14 +188,14 @@ def better_parts(doc: Doc):
         ax.set_yscale("log")
         ax.legend(fontsize=7, frameon=False, loc="lower right")
     doc.figure(fig_scale, 2.3, "Only pairs whose wavelength exceeds the original 8,192-token training length are "
-               "slowed fully; short wavelengths are untouched; the middle band blends. (Llama 3 uses base 500,000.)")
+               "slowed fully; short wavelengths are untouched; the middle band blends. (Llama 3 uses base 500,000†.)")
     doc.callout("test", None, "`test_llama31_scaling_slows_only_the_slow_hands`.")
 
     doc.subsection("NoPE: sometimes, no positions at all")
     doc.para("Because RoPE lives inside each layer, a layer can simply skip it and match purely by content. Order "
              "still leaks in through the causal mask (a token can tell how many tokens it can see). Llama 4, "
-             "Mistral Large 4 and Kimi K3 skip RoPE in every 4th layer, which helps those layers retrieve facts from "
-             "anywhere in a long text. Qwen tried it and kept RoPE everywhere.")
+             "Mistral Large 4 and Kimi K3 skip RoPE in every 4th layer†, which helps those layers retrieve facts from "
+             "anywhere in a long text. Qwen tried it and kept RoPE everywhere†.")
 
     # ---------------------------------------------------------------- norms
     doc.section("3.4  LayerNorm → RMSNorm")
@@ -291,7 +299,7 @@ def better_parts(doc: Doc):
     doc.callout("test", None, "`test_dropping_biases_saves_parameters`.")
     doc.callout("recap", None, [
         "RoPE rotates queries and keys inside every layer; scores then depend on relative distance. Llama 3.1 "
-        "slows the slow pairs 8× to reach 131k tokens. NoPE layers skip positions entirely.",
+        "slows the slow pairs 8× to reach 131k tokens†. NoPE layers skip positions entirely.",
         "RMSNorm rescales without centring. QK-Norm normalises queries and keys so no key can dominate.",
         "SwiGLU lets each token gate its own features, at 8d/3 width for equal parameters. Biases are gone.",
     ])
@@ -453,11 +461,11 @@ def kv_sharing(doc: Doc):
     doc.figure(fig_heads, 1.75, "Each query head (purple) reads one key/value head (green). Only the green boxes "
                "are cached.")
     doc.bullets([
-        "**MHA** (multi-head attention; GPT-2, Llama 2 7B): every query head has its own K and V.",
+        "**MHA** (multi-head attention; GPT-2, Llama 2 7B†): every query head has its own K and V.",
         "**MQA** (multi-query attention): all query heads share a single K and V. Smallest cache, but it costs "
         "some quality.",
-        "**GQA** (grouped-query attention; Llama 2 70B and every Llama 3): groups of query heads share. Llama 3 uses "
-        "8 KV heads for 32 query heads, so groups of 4.",
+        "**GQA** (grouped-query attention; Llama 2 70B and every Llama 3†): groups of query heads share. Llama 3 uses "
+        "8 KV heads for 32 query heads†, so groups of 4.",
     ])
     doc.section("5.1  Step by step: grouped-query attention")
     doc.steps([
@@ -489,10 +497,10 @@ out, _ = scaled_dot_product_attention(q, k_rep, v_rep, mask)""", title="src/llm_
     ])
     doc.section("5.2  What it buys Sam")
     rows = []
-    for name, kvh in (("MHA", 32), ("GQA (Llama 3.1)", 8), ("MQA", 1)):
+    for name, kvh in (("MHA", 32), ("GQA (Llama 3.1 8B)", 8), ("MQA", 1)):
         bpt = budgets.kv_cache_bytes_per_token(32, kvh, 128)
         rows.append([name, str(kvh), f"{bpt / 1024:.0f} KiB", f"{bpt * budgets.LONG_CONTEXT / GB:.1f} GB",
-                     str(budgets.conversations_that_fit(16.06e9, bpt))])
+                     str(budgets.conversations_that_fit(SAM_WEIGHT_BYTES, bpt))])
     doc.table(["layout", "KV heads", "cache per token", "per 131k chat", "chats on 80 GB"], rows,
               widths=[1.8, 1.0, 1.4, 1.4, 1.3], align=["left", "right", "right", "right", "right"])
 
@@ -518,7 +526,7 @@ def mla_chapter(doc: Doc):
     doc.chapter("6", "Compressing keys and values: MLA", "Video 47:00-52:11 · src/llm_arch/mla.py · tests/test_06_mla.py",
                 tags=("latent cache", "absorption trick", "decoupled RoPE", "DeepSeek V2/V3", "Kimi", "GLM 5"))
     doc.para("**DeepSeek's question:** what if every head keeps its *own* keys and values, but we **store them "
-             "compressed**? Multi-head Latent Attention (MLA, DeepSeek V2, 2024) stores one small **latent** vector "
+             "compressed**? Multi-head Latent Attention (MLA, DeepSeek V2, 2024†) stores one small **latent** vector "
              "per token and rebuilds each head's keys and values from it on demand.")
 
     def fig_mla(fig, rect):
@@ -546,7 +554,7 @@ def mla_chapter(doc: Doc):
                "the content, and a 64-number position key shared by every head.")
     doc.section("6.1  Step by step")
     doc.steps([
-        "**Compress.** Each token's vector is projected down to a latent c (512 numbers in DeepSeek V3). This is "
+        "**Compress.** Each token's vector is projected down to a latent c (512 numbers in DeepSeek V3†). This is "
         "what goes in the cache.",
         "**Expand per head.** When attention runs, head h rebuilds its key K_h = c·W_uk[h] and value V_h = c·W_uv[h]. "
         "Every head gets its own keys and values, unlike MQA.",
@@ -603,7 +611,7 @@ def mla_chapter(doc: Doc):
     v3 = mla_values_per_token_per_layer(512, 64)
     llama = gqa_values_per_token_per_layer(8, 128)
     doc.para(f"MLA stores 512 + 64 = **{v3} numbers** per token per layer, against 2 × 8 × 128 = **{llama}** for "
-             "Llama 3.1 8B's GQA. DeepSeek V3 has 61 layers and still stores less per token than Sam's 32-layer model.")
+             "Llama 3.1 8B's GQA. DeepSeek V3 has 61 layers† and still stores less per token than Sam's 32-layer model.")
 
     def fig_numbers(fig, rect):
         r1, r2 = split(rect, 2, gap=0.08)
@@ -617,12 +625,13 @@ def mla_chapter(doc: Doc):
         for i, v in enumerate(vals):
             ax2.text(i, v + 2, f"{v:.0f} KiB", ha="center", fontsize=7.5)
     doc.figure(fig_numbers, 2.2, "A model with almost twice the layers stores about half as much per token.")
-    sam_mla = budgets.kv_cache_bytes_per_token(32, 1, 1) / 4 * 576  # 32 layers x 576 values x 2 bytes
+    sam_mla = sam_mla_bytes_per_token()
+    n_mla = budgets.conversations_that_fit(SAM_WEIGHT_BYTES, sam_mla)
     doc.bullets([
-        f"On Sam's GPU an MLA version of his model would need {sam_mla / 1024:.0f} KiB per token and fit **13** long "
-        "conversations instead of 3 (`test_mla_on_sams_model_fits_13_conversations`).",
-        "Unlike MQA it doesn't cost quality: DeepSeek reports MLA even beat plain MHA.",
-        "The 512-number latent now also appears in Kimi K2/K3, GLM 5 and Mistral Large 4.",
+        f"On Sam's GPU an MLA version of his model would need {sam_mla / 1024:.0f} KiB per token and fit **{n_mla}** "
+        "long conversations instead of 3 (`test_mla_on_sams_model_fits_13_conversations`).",
+        "Unlike MQA it doesn't cost quality: DeepSeek reports MLA even beat plain MHA†.",
+        "The 512-number latent now also appears in Kimi K2/K3, GLM 5 and Mistral Large 4†.",
     ])
     doc.callout("test", None, "`test_deepseek_v3_mla_stores_less_than_llama_gqa`, `test_rope_dim_must_be_even`.")
     _ = mla_cache
@@ -649,8 +658,8 @@ def windows_and_sinks(doc: Doc):
                "drawn by the project's mask functions.")
     doc.bullets([
         "**Sliding window**: each token reads only the last w tokens. The cache stops growing at w tokens per layer, "
-        "and so does the attention compute. Mistral 7B (2023) used w = 4,096.",
-        "**Chunked**: tokens read back only to the start of their own chunk. Llama 4 uses 8,192-token chunks.",
+        "and so does the attention compute. Mistral 7B (2023) used w = 4,096†.",
+        "**Chunked**: tokens read back only to the start of their own chunk. Llama 4 uses 8,192-token chunks†.",
     ])
     doc.callout("test", None, ["`test_sliding_window_reads_at_most_window_tokens`",
                                "`test_window_longer_than_text_is_just_causal`",
@@ -678,8 +687,8 @@ def windows_and_sinks(doc: Doc):
             label(ax, 5.6, y, desc, fs=7, ha="left", color=INK)
         label(ax, 0.1, 0.15, "W = sliding window   C = chunked   F = full attention   (first 12 layers shown)", fs=6.5,
               ha="left")
-    doc.figure(fig_patterns, 2.35, "Layer recipes from the video. Gemma 3's report: perplexity barely moves even at a "
-               "7:1 ratio, while the cache of the windowed layers stops growing.")
+    doc.figure(fig_patterns, 2.35, "Layer recipes as reported in the video†. Gemma 3's report†: perplexity barely "
+               "moves even at a 7:1 ratio, while the cache of the windowed layers stops growing.")
 
     def fig_cache(fig, rect):
         ax = plot_axes(fig, rect, "KV cache of one conversation, Sam's model with different recipes",
@@ -687,7 +696,7 @@ def windows_and_sinks(doc: Doc):
         ctx = np.linspace(0, budgets.LONG_CONTEXT, 300)
         per_layer = budgets.kv_cache_bytes_per_token(1, 8, 128)
         full = 32 * per_layer * ctx
-        gemma = (32 * 5 // 6) * per_layer * np.minimum(ctx, 1024) + (32 - 32 * 5 // 6) * per_layer * ctx
+        gemma = gemma_style_kv_bytes(ctx, per_layer)   # 27 windowed + 5 global layers, as in docs/diagrams
         oss = 16 * per_layer * np.minimum(ctx, 128) + 16 * per_layer * ctx
         ax.plot(ctx / 1e3, full / GB, color=COL["warn"], lw=2, label="all 32 layers full")
         ax.plot(ctx / 1e3, oss / GB, color=COL["compute"], lw=2, label="1:1 window 128 (GPT-OSS style)")
@@ -696,15 +705,15 @@ def windows_and_sinks(doc: Doc):
     doc.figure(fig_cache, 2.2, "Windowed layers cap their cache; only the full layers keep growing. (Illustration: "
                "Sam's 32-layer GQA model with each recipe applied.)")
     doc.callout("warn", None, "Windows are not free. Mistral Large 4 used windows of 512 in 3 of 4 layers, did worse "
-                "on long agentic tasks such as SWE-bench, and turned those layers back into full attention. GLM saw "
-                "long-context retrieval collapse with windows.")
+                "on long agentic tasks such as SWE-bench, and turned those layers back into full attention†. GLM saw "
+                "long-context retrieval collapse with windows†.")
 
     # ---------------------------------------------------------------- sinks
     doc.section("7.3  The trap: attention sinks")
     doc.para("Softmax always hands out exactly 1 unit of attention (Chapter 0). So what does a head do when "
              "there is *nothing useful* to read? Trained models learn to dump the spare attention on the **first "
              "token**, which acts as a harmless parking spot: an **attention sink**. StreamingLLM found Llama 2 "
-             "doing this in almost every layer and head. Now slide a window past the first token: the parking spot "
+             "doing this in almost every layer and head†. Now slide a window past the first token: the parking spot "
              "is evicted, the spare attention is forced onto real tokens, and the outputs go haywire.")
     T = 10
     sc = np.full((T, T), 0.0)
@@ -732,7 +741,7 @@ def windows_and_sinks(doc: Doc):
     doc.para("Keep the first 4 tokens in the cache forever, beside the sliding window. No retraining needed.")
     doc.callout("test", None, ["`test_streaming_llm_keeps_the_first_tokens_forever`",
                                "`test_streaming_llm_without_sinks_is_a_sliding_window`"])
-    doc.subsection("Fix 2: a learned sink, an empty chair (GPT-OSS, MiMo V2.6 Pro)")
+    doc.subsection("Fix 2: a learned sink, an empty chair (GPT-OSS, MiMo V2.6 Pro†)")
     doc.para("Give softmax one extra slot that belongs to no token: a learned sink logit. Spare attention can flow "
              "there and contributes nothing. The real tokens' weights may now add up to *less* than 1, so a head can "
              "genuinely say \"nothing here\".")
@@ -754,10 +763,10 @@ def windows_and_sinks(doc: Doc):
                "silence: a head can now abstain.")
     doc.callout("test", None, ["`test_learned_sink_soaks_up_leftover_attention`",
                                "`test_a_very_low_sink_is_ordinary_attention`", "`test_a_head_can_say_nothing_with_a_high_sink`"])
-    doc.subsection("Fix 3: gated attention (Qwen; NeurIPS 2025 best paper)")
+    doc.subsection("Fix 3: gated attention (Qwen; NeurIPS 2025 best paper†)")
     doc.para("Multiply each head's output by a sigmoid gate computed from the token itself. A head with nothing to "
              "say turns its own volume down to zero, so it never needs a sink. In Qwen's paper the first token's "
-             "share of attention fell from **46.7 % to 4.8 %**. Shipped in Qwen 3.5 and Kimi K3.")
+             "share of attention fell from **46.7 % to 4.8 %**†. Shipped in Qwen 3.5 and Kimi K3†.")
     doc.equation(r"\mathrm{out}_h = \mathrm{Attention}_h(x)\;\odot\;\sigma(x\,W_{gate,h})")
     ho = np.ones((2, 1, 4))
     xg = np.array([[1.0, -1.0]])

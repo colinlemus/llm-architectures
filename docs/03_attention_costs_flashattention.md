@@ -1,6 +1,6 @@
 # 03 · Attention's two costs and FlashAttention
 
-> Video 32:02–40:57 · Code: `attention.py::flash_attention`, `budgets.py` · Tests: `test_05_attention.py`
+> Video 32:02–40:57 · PDF chapter 4 · Code: `attention.py::flash_attention`, `budgets.py` · Tests: `test_05_attention.py`, `test_01_budgets.py`
 
 Attention has **two** costs that grow with context:
 

@@ -12,17 +12,26 @@ from typing import Callable
 
 import numpy as np
 
-from .common import require
+from .common import as_array, require, require_int
 
 
 def masked_diffusion_decode(predict: Callable[[np.ndarray], np.ndarray], length: int, steps: int, mask_id: int):
-    """predict(canvas) -> probabilities (length, vocab). Returns (canvas, history, passes)."""
-    require(length >= 1 and 1 <= steps <= length, "need 1 <= steps <= length")
+    """predict(canvas) -> probabilities (length, vocab). Returns (canvas, history, passes).
+
+    The sampler never writes mask_id itself: a slot "filled" with [MASK] would look
+    unfilled, break the schedule, and leave masks in the finished text.
+    """
+    length, steps, mask_id = require_int("length", length, 1), require_int("steps", steps, 1), require_int("mask_id", mask_id)
+    require(steps <= length, "need 1 <= steps <= length")
     canvas = np.full(length, mask_id, dtype=int)
     history = [canvas.copy()]
     for step in range(steps):
-        probs = np.asarray(predict(canvas.copy()), dtype=np.float64)
+        probs = as_array("probs", predict(canvas.copy()), 2)
         require(probs.shape[0] == length, "predict must return one distribution per position")
+        if 0 <= mask_id < probs.shape[1]:
+            require(probs.shape[1] > 1, "the vocabulary needs at least one token besides mask_id")
+            probs = probs.copy()
+            probs[:, mask_id] = -np.inf                      # never pick the mask token
         masked = np.where(canvas == mask_id)[0]
         target_filled = math.ceil(length * (step + 1) / steps)
         n_new = target_filled - (length - masked.size)

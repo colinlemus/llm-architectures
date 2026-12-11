@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from .common import require
+from .common import require, require_int
 
 
 @dataclass(frozen=True)
@@ -28,8 +28,10 @@ class DenseConfig:
     gated_mlp: bool = True  # SwiGLU uses 3 matrices, GELU MLP uses 2
 
     def __post_init__(self):
+        # Store every size as a Python int: Python ints never overflow, whereas NumPy
+        # int32 fields would silently wrap around in the parameter counts below.
         for name in ("vocab_size", "d_model", "n_layers", "n_heads", "n_kv_heads", "head_dim", "ffn_hidden"):
-            require(getattr(self, name) > 0, f"{name} must be positive")
+            object.__setattr__(self, name, require_int(name, getattr(self, name), 1))
         require(self.n_heads % self.n_kv_heads == 0, "n_heads must be a multiple of n_kv_heads")
 
 
@@ -62,6 +64,7 @@ def weight_memory_bytes(n_params: int, bytes_per_param: float = BF16) -> float:
 def kv_cache_bytes_per_token(n_layers: int, n_kv_heads: int, head_dim: int, bytes_per_value: float = BF16) -> float:
     """2 (keys and values) x layers x kv heads x head dim x bytes."""
     require(min(n_layers, n_kv_heads, head_dim) > 0, "layers, kv heads and head dim must be positive")
+    require(bytes_per_value > 0, f"bytes_per_value must be > 0, got {bytes_per_value}")
     return 2 * n_layers * n_kv_heads * head_dim * bytes_per_value
 
 
@@ -73,6 +76,8 @@ def kv_cache_bytes(bytes_per_token: float, seq_len: int) -> float:
 def conversations_that_fit(weight_bytes: float, kv_bytes_per_token: float,
                            seq_len: int = LONG_CONTEXT, gpu_bytes: float = H100_BYTES) -> int:
     """How many full-length conversations fit in GPU memory beside the weights."""
+    require(kv_bytes_per_token > 0, f"kv_bytes_per_token must be > 0, got {kv_bytes_per_token}")
+    require(seq_len > 0, f"seq_len must be > 0, got {seq_len}")
     free = gpu_bytes - weight_bytes
     require(free > 0, "the weights alone do not fit on this GPU")
     return int(free // kv_cache_bytes(kv_bytes_per_token, seq_len))
@@ -90,5 +95,6 @@ def attention_flops_per_token(n_layers: int, n_heads: int, head_dim: int, contex
     This is the part that grows with context: a token at position 100k does 100k times
     more attention math than a token at position 1.
     """
+    require(min(n_layers, n_heads, head_dim) > 0, "layers, heads and head dim must be positive")
     require(context_len >= 0, "context_len must be non-negative")
     return 4.0 * n_layers * n_heads * head_dim * context_len

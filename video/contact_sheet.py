@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import argparse
 import glob
 import os
 import sys
@@ -12,15 +13,32 @@ import sys
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+if HERE not in sys.path:
+    sys.path.insert(0, HERE)
+
+from tutor.registry import resolve_key  # noqa: E402
+
+
+def _positive_int(text: str) -> int:
+    try:
+        v = int(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"not a whole number: {text!r}") from None
+    if v < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return v
 
 
 def main(argv):
-    args = [a for a in argv if not a.startswith("--")]
-    per = int(next((a.split("=")[1] for a in argv if a.startswith("--per=")), 6))
-    if len(args) != 1:
-        print(__doc__)
-        return 2
-    key = args[0]
+    p = argparse.ArgumentParser(prog="python video/contact_sheet.py", allow_abbrev=False,
+                                description="Tile an episode's stills (from make_episode.py KEY --stills).")
+    p.add_argument("key", help="episode KEY: 00 (or 0), 01, ..., intro")
+    p.add_argument("--per", type=_positive_int, default=6, help="beats per sheet (default 6, 2 columns)")
+    try:
+        args = p.parse_args(argv)            # every option is checked before any old sheet is deleted
+    except SystemExit as e:
+        return e.code if isinstance(e.code, int) else 2
+    key, per = resolve_key(args.key), args.per   # "0" -> "00", the same folder make_episode.py writes
     stills = sorted(glob.glob(os.path.join(HERE, "build", f"ep{key}", "stills", "beat_*.png")))
     if not stills:
         print(f"ERROR: no stills for episode {key}; run: python video/make_episode.py {key} --stills")

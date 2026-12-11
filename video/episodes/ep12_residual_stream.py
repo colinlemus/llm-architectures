@@ -55,7 +55,7 @@ AMP_60 = 1.1 ** 60
 
 # 12.3 Sinkhorn-Knopp on the chapter's 4 x 4 junction
 RAW = np.round(np.random.default_rng(7).normal(size=(4, 4)) * 1.2, 1)
-J = sinkhorn_knopp(RAW)
+J = sinkhorn_knopp(RAW, 500)   # fixed 500 rounds, as the on-screen label says (the default stops at tol)
 J_OK = is_doubly_stochastic(J)
 J_SPEC = float(np.linalg.norm(J, 2))
 SK_ROWS1 = sinkhorn_knopp(RAW, 0) / sinkhorn_knopp(RAW, 0).sum(1, keepdims=True)   # panel 2: rows divided once

@@ -1,8 +1,9 @@
-"""Narration with Kokoro (runs on this machine, no account). One cached clip per sentence."""
+"""Narration with Kokoro (runs locally, no account). One cached clip per sentence."""
 from __future__ import annotations
 
 import hashlib
 import os
+import warnings
 
 import numpy as np
 
@@ -21,11 +22,13 @@ class Narrator:
 
     def _pipeline(self):
         if self._pipe is None:
-            import warnings
-            warnings.filterwarnings("ignore")
-            from kokoro import KPipeline
             print("NOTE: loading Kokoro voice model (first time takes ~20 s)")
-            self._pipe = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
+            # Hide Kokoro's (and torch's) import-time warnings only; a process-wide filter would also hide
+            # matplotlib, numpy and PIL warnings for the rest of the render.
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                from kokoro import KPipeline
+                self._pipe = KPipeline(lang_code="a", repo_id="hexgrad/Kokoro-82M")
         return self._pipe
 
     def sentence(self, text: str, extra=()) -> np.ndarray:

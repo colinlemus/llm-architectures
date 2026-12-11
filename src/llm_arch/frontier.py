@@ -7,6 +7,8 @@ the video's claims; confirm against each model card before relying on them.
 """
 from __future__ import annotations
 
+from .common import require
+
 SWAPS = [
     "rope", "nope_layers", "rmsnorm", "swiglu", "gqa", "mqa_shared_kv", "mla", "sliding_window",
     "learned_sink", "gated_attention", "linear_hybrid", "dsa", "block_sparse", "compressed_sparse",
@@ -51,5 +53,8 @@ def swap_matrix_markdown() -> str:
 
 
 def active_fraction(name: str) -> float:
+    """Active / total parameters, for the models where the video gives both."""
+    require(name in MODELS, f"unknown model {name!r}; choose one of: {', '.join(MODELS)}")
     info = MODELS[name]
+    require("active_b" in info and "total_b" in info, f"the video gives no active/total parameter split for {name}")
     return info["active_b"] / info["total_b"]

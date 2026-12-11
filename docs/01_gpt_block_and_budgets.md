@@ -1,12 +1,14 @@
 # 01 · The GPT block and its three budgets
 
-> Video 01:31–21:36 · Code: `src/llm_arch/gpt2.py`, `src/llm_arch/budgets.py` · Tests: `tests/test_01_budgets.py`, `tests/test_02_gpt2.py`
+> Video 01:31–21:36 · PDF chapters 1–2 · Code: `src/llm_arch/gpt2.py`, `src/llm_arch/budgets.py` · Tests: `tests/test_01_budgets.py`, `tests/test_02_gpt2.py`
+
+> † marks a reported claim: a fact about a specific model as reported in the video or by its developers. The tests check the arithmetic on such numbers, not the numbers themselves.
 
 ## The one idea of the whole video
 Almost every model released since 2019 is **still GPT-2's block**: attention, then an MLP, stacked.
 Each lab swaps one or two parts to spend less of one of **three budgets**:
 
-| Budget | What it is | Formula | Llama 3.1 8B |
+| Budget | What it is | Formula | Llama 3.1 8B (from its published config†) |
 |---|---|---|---|
 | **Weight memory** | bytes to hold the parameters | params × bytes/param | 8.03 B × 2 = **16 GB** |
 | **Compute per token** | math done to write one token | ≈ 2 × active params (+ attention) | ≈ 16 GFLOPs |
@@ -28,7 +30,7 @@ flowchart TB
 
 * **Attention** – each token makes a query (*what am I looking for?*), a key (*what do I contain?*) and a value (*what do I hand over?*). Score = q·k/√d, softmax turns scores into shares, output = shares × values. The **causal mask** stops a token from reading the future. GPT-2 splits this into 12 heads of 64 numbers so each head can track a different relation.
 * **MLP** – widen to 4d, bend with GELU, shrink back. In Llama 3.1 8B the MLPs hold **~70 %** of all weights.
-* **Residual stream** – every half-block *adds an edit* instead of rewriting. (Chapter 11 rewires this.)
+* **Residual stream** – every half-block *adds an edit* instead of rewriting. ([11 · stream, lookup, output](11_stream_lookup_output.md) and PDF chapter 12 rewire this.)
 
 ## Why a KV cache
 To write token *t+1* the model needs keys and values of every earlier token. Recomputing them each step is wasteful, so they are stored: the **KV cache**. It grows by one row per token, per layer, per KV head. At 131,072 tokens it is bigger than the model itself:

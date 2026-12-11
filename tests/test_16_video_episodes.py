@@ -3,6 +3,7 @@
 Agents building episodes in parallel never edit this file: a new episode module is picked up automatically.
 """
 import os
+import re
 import sys
 
 import pytest
@@ -33,8 +34,10 @@ def built(request):
 
 
 def test_episode_metadata(built):
+    """Numbered episodes are labelled "Episode N · Title"; Start Here has no number ("") and is just its title."""
     info, ep = built
-    assert ep.number and ep.title
+    assert ep.title and ep.number == ep.number.strip()
+    assert ep.label == (f"Episode {ep.number} · {ep.title}" if ep.number else ep.title)
     assert callable(info.module.CHAPTER)
 
 
@@ -44,7 +47,51 @@ def test_episode_length_and_structure(built):
     lo, hi = getattr(info.module, "WORDS", WORDS)
     assert lo <= words <= hi, f"episode {info.key}: {words} narration words, expected {lo}-{hi}"
     assert sum(b.section is not None for b in ep.beats) >= 3
-    assert ep.beats[-1].section is None or ep.beats[-1].section == "Recap" or len(ep.beats) > 1
+    assert [b.section for b in ep.beats if b.section][-1] == "Recap", f"episode {info.key} must end with a Recap"
+
+
+def test_speech_has_no_unhandled_symbols(built):
+    """Kokoro reads unknown symbols literally (or not at all): every non-ASCII character needs a spoken form."""
+    from tutor.core import split_sentences, to_speech
+    info, ep = built
+    left = {ch for b in ep.beats for s in split_sentences(b.say) for ch in to_speech(s, ep.speech) if ord(ch) > 127}
+    assert not left, f"episode {info.key}: add a pronunciation for {sorted(left)}"
+
+
+def test_committed_srt_matches_narration(built):
+    """video/out/episode_<KEY>.srt is committed: it must still be the captions the current narration produces."""
+    from tutor.core import parse_srt, split_caption, split_sentences
+    info, ep = built
+    path = os.path.join(ROOT, "video", "out", f"episode_{info.key}.srt")
+    if not os.path.exists(path):
+        pytest.skip(f"no committed captions for episode {info.key}")
+    with open(path, encoding="utf-8") as fh:
+        committed = [text for _, _, text in parse_srt(fh.read())]
+    expected = [c for b in ep.beats for s in split_sentences(b.say) for c in split_caption(s)]
+    if committed != expected:   # a measured rounding error may be spoken with other digits on another machine
+        assert _without_measured_noise(committed) == _without_measured_noise(expected), \
+            f"episode {info.key}: narration changed since its captions were rendered"
+
+
+_NUMBER_WORD = r"(?:\d+(?:\.\d+)?|zero|one|two|three|four|five|six|seven|eight|nine)(?: point(?: (?:zero|one|two|three|four|five|six|seven|eight|nine))+)?"
+_MEASURED_NOISE = re.compile(rf"\b{_NUMBER_WORD} times ten to the minus (?:\d+|[a-z]+)\b")
+
+
+def _without_measured_noise(captions):
+    """Captions joined into one text, with every measured float error ("4.4 times ten to the minus
+    16") replaced by a placeholder. Its digits depend on the machine's BLAS and NumPy build, so a
+    clone on Linux speaks different digits than the Mac that rendered the committed captions."""
+    return _MEASURED_NOISE.sub("<measured error>", " ".join(" ".join(captions).split()))
+
+
+def test_only_measured_float_errors_are_allowed_to_differ():
+    """The tolerance in test_committed_srt_matches_narration covers rounding-noise digits and nothing else."""
+    a = ["The error is 4.4 times ten to the minus 16.", "Then nine times ten to the", "minus sixteen here."]
+    assert _without_measured_noise(a) == _without_measured_noise(
+        ["The error is 6.7 times ten to the minus 15.", "Then three times ten to the minus", "fifteen here."])
+    assert _without_measured_noise(a) != _without_measured_noise(
+        ["The error is 4.4 times ten to the minus 16.", "Then nine times ten to the", "minus sixteen there."])
+    assert _without_measured_noise(["within ten to the minus ten."]) == "within ten to the minus ten."
 
 
 def test_every_chapter_figure_is_shown(built):

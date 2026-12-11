@@ -26,7 +26,7 @@ WHO IT'S FOR
 Developers, students and engineers who use LLMs and want to understand how they work inside. You need high-school algebra and some patience. No machine-learning background is assumed: Episode 0 builds the foundations.
 
 RESOURCES
-📄 80-page illustrated guide (PDF): https://github.com/colinlemus/llm-architectures/blob/main/docs/LLM_Architectures_Guide.pdf
+📄 90-page illustrated guide (PDF): https://github.com/colinlemus/llm-architectures/blob/main/docs/LLM_Architectures_Guide.pdf
 💻 Code: every method in plain NumPy, with tests that prove each claim: https://github.com/colinlemus/llm-architectures
 
 CREDIT

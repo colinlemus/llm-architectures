@@ -6,7 +6,10 @@ Instead of storing K and V for every head, store ONE small latent per token:
 
 The absorption trick: q_h . K_h = q_h . (c W_uk[h]) = (q_h W_uk[h]^T) . c
 so we can fold W_uk into the query and score directly against the latent, never
-rebuilding keys. Likewise W_uv folds into the output.
+rebuilding keys. Likewise for values: mix the latents first and apply W_uv once,
+(a @ c) @ W_uv[h] = a @ V_h. At inference W_uv[h] can go one step further and be folded
+into the output projection, W_uv[h] @ W_o[rows of head h], so no per-head value is
+ever expanded.
 
 The wrinkle: RoPE rotates keys by a position-dependent matrix R_n, sitting between
 q and W_uk, so W_uk can no longer be folded in once. Fix = decoupled RoPE: a small
@@ -19,7 +22,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .common import as_array, causal_mask, require, rng, softmax
+from .common import as_array, causal_mask, require, require_int, rng, softmax
 from .positions import apply_rope
 
 
@@ -39,6 +42,9 @@ class MLAWeights:
 
 
 def init_mla(d_model=32, n_heads=4, head_dim=8, latent_dim=12, rope_dim=4, seed=0) -> MLAWeights:
+    for name, size in (("d_model", d_model), ("n_heads", n_heads), ("head_dim", head_dim),
+                       ("latent_dim", latent_dim), ("rope_dim", rope_dim)):
+        require_int(name, size, 1)
     require(rope_dim % 2 == 0, "rope_dim must be even")
     g = rng(seed)
     s = 0.3
@@ -82,7 +88,8 @@ def mla_attention_naive(x, w: MLAWeights):
 
 
 def mla_attention_absorbed(x, w: MLAWeights):
-    """Never rebuild K or V: fold W_uk into the query and W_uv into the output."""
+    """Never rebuild K or V: fold W_uk into the query, and apply W_uv only after mixing
+    the latents (it could be folded further into W_o, see the module docstring)."""
     x = as_array("x", x, 2)
     t, pos = x.shape[0], np.arange(x.shape[0])
     cache = mla_cache(x, w)

@@ -1,0 +1,60 @@
+# Run the whole test suite on every push to main and every pull request.
+# It installs only what pyproject.toml declares for development (".[dev]"): no Kokoro, no FFmpeg.
+# The video tests draw still frames only, so they need neither.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  MPLBACKEND: Agg          # draw off-screen; CI machines have no display
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  tests:
+    name: pytest (${{ matrix.os }}, Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - name: Install the package with its test dependencies
+        run: python -m pip install -e ".[dev]"
+      - name: Show versions
+        run: python -c "import sys, numpy, matplotlib; print(sys.version); print('numpy', numpy.__version__, 'matplotlib', matplotlib.__version__)"
+      - name: Run the test suite
+        run: python -m pytest -q -p no:cacheprovider
+
+  oldest-dependencies:
+    # pyproject.toml promises numpy>=1.26 and matplotlib>=3.8: test exactly those floors.
+    name: pytest (oldest numpy and matplotlib, Python 3.10)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.10"
+      - name: Install the package pinned to its minimum versions
+        run: python -m pip install -e ".[dev]" "numpy==1.26.0" "matplotlib==3.8.0"
+      - name: Run the test suite
+        run: python -m pytest -q -p no:cacheprovider

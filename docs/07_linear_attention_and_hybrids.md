@@ -1,6 +1,8 @@
 # 07 · Linear attention, Gated DeltaNet, Kimi Delta Attention, Mamba, hybrids
 
-> Video 1:01:12–1:12:59 · Code: `linear_attention.py`, `hybrid.py` · Tests: `test_08_linear_attention.py`
+> Video 1:01:12–1:12:59 · PDF chapter 8 · Code: `linear_attention.py`, `hybrid.py` · Tests: `test_08_linear_attention.py`
+
+> † marks a reported claim: a fact about a specific model as reported in the video or by its developers. The tests check the update rules and the memory arithmetic, not these claims.
 
 ## Drop the softmax, and attention becomes a fixed-size memory
 ```
@@ -10,7 +12,7 @@ o_t = Σ_{s≤t} (q_t·k_s) v_s  =  q_t · S_t,      S_t = Σ_{s≤t} k_s v_sᵀ
 
 The catch: page 1 is still in there, but **blurred** rather than gone. The variants differ in how they manage that one summary:
 
-| method | update rule | idea | used by |
+| method | update rule | idea | used by† |
 |---|---|---|---|
 | Linear attention | `S += k vᵀ` | only adds, so it gets muddy | – |
 | Gated linear / **Mamba-2** | `S = a_t S + k vᵀ` | fade old memory | Nemotron 3 Ultra |
@@ -33,8 +35,8 @@ flowchart LR
 
 ## Hybrids: mostly linear, a few full layers
 Pure linear blurs details. Pure full attention pays a growing cache. Teams found the mix beats both:
-* Kimi Linear / Kimi K3: **3 KDA : 1 MLA**, giving up to 75 % less KV cache and up to 6× faster decoding at long context (`test_three_to_one_hybrid_cuts_long_context_memory_by_about_75_percent`).
-* Nemotron 3 Ultra: 48 Mamba-2 + 12 attention (4:1).
-* MiniMax M1: 7 linear : 1 full. **Plot twist:** MiniMax M2 went back to full attention in all 62 layers, citing weaker multi-hop reasoning, numerical precision sensitivity, and immature tooling.
+* Kimi Linear / Kimi K3: **3 KDA : 1 MLA**, giving up to 75 % less KV cache and up to 6× faster decoding at long context†. (The mechanism behind the memory figure, that a 3:1 hybrid cuts long-context memory by about 75 %, is checked by `test_three_to_one_hybrid_cuts_long_context_memory_by_about_75_percent`.)
+* Nemotron 3 Ultra: 48 Mamba-2 + 12 attention (4:1)†.
+* MiniMax M1: 7 linear : 1 full†. **Plot twist:** MiniMax M2 went back to full attention in all 62 layers, citing weaker multi-hop reasoning, numerical precision sensitivity, and immature tooling†.
 
 ![memory vs context](diagrams/08_memory_vs_context.png)

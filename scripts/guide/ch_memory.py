@@ -145,7 +145,7 @@ def linear_family(doc: Doc):
     doc.section("8.4  Fix 2: overwrite with the delta rule (Gated DeltaNet)")
     doc.para("The **delta rule** treats S like a key-value store. Before writing v under key k, it reads what is "
              "currently stored under k (that is kᵀS) and erases a fraction β of it. Then it writes β of the new "
-             "value. Combined with the fade gate this is **Gated DeltaNet** (Qwen3-Next, Qwen 3.5):")
+             "value. Combined with the fade gate this is **Gated DeltaNet** (used in Qwen3-Next and Qwen 3.5†):")
     doc.equation(r"S_t = a_t\,(I - \beta_t\,k_tk_t^{\top})\,S_{t-1} + \beta_t\,k_t\,v_t^{\top}")
 
     def fig_delta(fig, rect):
@@ -171,7 +171,7 @@ def linear_family(doc: Doc):
 
     # ---------------------------------------------------------------- KDA
     doc.section("8.5  Fix 3: a separate fade for every row (Kimi Delta Attention)")
-    doc.para("Gated DeltaNet fades the whole memory by one number. **Kimi Delta Attention** (Kimi Linear, Kimi K3) "
+    doc.para("Gated DeltaNet fades the whole memory by one number. **Kimi Delta Attention** (used in Kimi Linear and Kimi K3†) "
              "uses a vector of fades, one per row (per key channel), so a useful row can stay sharp while a stale "
              "one fades fast:")
     doc.equation(r"S_t = (I - \beta_t\,k_tk_t^{\top})\,\mathrm{diag}(a_t)\,S_{t-1} + \beta_t\,k_t\,v_t^{\top}")
@@ -228,7 +228,7 @@ def linear_family(doc: Doc):
     doc.callout("test", None, ["`test_mamba2_is_gated_linear_attention`",
                                "`test_mamba_selectivity_big_step_forgets_small_step_ignores`",
                                "`test_mamba_needs_a_decaying_state`: A must be negative."])
-    doc.table(["method", "update rule", "idea", "used by"], [
+    doc.table(["method", "update rule", "idea", "used by†"], [
         ["linear attention", "S += k vᵀ", "only adds, gets muddy", "-"],
         ["gated linear / Mamba-2", "S = a S + k vᵀ", "fade old memory", "Nemotron 3 Ultra"],
         ["Gated DeltaNet", "S = a (I − βkkᵀ) S + β k vᵀ", "overwrite, and fade", "Qwen3-Next, Qwen 3.5"],
@@ -256,7 +256,7 @@ def linear_family(doc: Doc):
             label(ax, 5.75, y, desc, fs=7, ha="left", color=INK)
         label(ax, 0.1, 0.12, "green = fixed-size (linear) layer   purple = full-attention layer   (first 16 layers)",
               fs=6.5, ha="left")
-    doc.figure(fig_hybrid, 2.55, "Hybrid recipes from the video.")
+    doc.figure(fig_hybrid, 2.55, "Hybrid recipes as reported in the video†.")
     per_full = budgets.kv_cache_bytes_per_token(1, 8, 128)
     lin_state = state_bytes(128, 128, n_heads=32)
     ctx = np.linspace(1, 1_000_000, 300)
@@ -274,9 +274,9 @@ def linear_family(doc: Doc):
                f"{lin_state / 2 ** 20:.0f} MiB per layer); only the full layers grow. 3:1 cuts long-context memory by "
                "about 75 %. (Illustration with Sam's per-layer cache size.)")
     doc.bullets([
-        "Kimi Linear / Kimi K3: up to **75 % less KV cache** and up to **6× faster decoding** at long context.",
+        "Kimi Linear / Kimi K3: up to **75 % less KV cache** and up to **6× faster decoding** at long context†.",
         "**Plot twist:** MiniMax M1 used 7:1, but MiniMax M2 went back to full attention in all 62 layers, citing "
-        "weaker multi-hop reasoning, numerical precision sensitivity and immature tooling.",
+        "weaker multi-hop reasoning, numerical precision sensitivity and immature tooling†.",
     ])
     doc.callout("test", None, ["`test_hybrid_patterns_from_the_video`",
                                "`test_three_to_one_hybrid_cuts_long_context_memory_by_about_75_percent`",
@@ -290,7 +290,7 @@ def sparse(doc: Doc):
                 tags=("lightning indexer", "top-k", "block sparse", "compressed sparse", "sliding window"))
     doc.para("Linear attention summarises everything into a blurry memory. Sparse attention takes the opposite "
              "bet: **keep every token in the cache, but read only the few that matter** for each new token.")
-    doc.section("9.1  DSA: DeepSeek Sparse Attention (V3.2, late 2025)")
+    doc.section("9.1  DSA: DeepSeek Sparse Attention (V3.2, late 2025†)")
     doc.para("The hard part is choosing *which* tokens to read without reading them all. DSA adds a tiny "
              "scorer, the **lightning indexer**: a few heads, cheap 8-bit math and a ReLU. It skims every past token "
              "and gives each a relevance score; the real attention then reads only the **top-k** (2,048).")
@@ -332,7 +332,7 @@ def sparse(doc: Doc):
     doc.figure(fig_reads, 2.0, "The expensive attention stops growing at k tokens. The indexer still touches every "
                "token, but it is tiny, so the cost per token stays nearly flat as context grows.")
     doc.para("Adopted by GLM 5 (top-2,048; 128k context at half the GPU cost), Kimi K3.1, Mistral Large 4 and "
-             "LongCat 2.5.")
+             "LongCat 2.5†.")
     doc.callout("test", None, [
         "`test_indexer_scores_are_causal_and_use_relu`, `test_topk_reads_at_most_k_keys_per_query`",
         "`test_topk_larger_than_text_is_full_attention`: with k ≥ T it is exactly full attention.",
@@ -343,7 +343,7 @@ def sparse(doc: Doc):
     doc.para("DSA's picks are scattered single rows, and GPUs fetch scattered memory slowly; they are fast at reading "
              "long contiguous runs. MiniMax M3 therefore scores **blocks of 128 neighbouring tokens** (using each "
              "block's average key) and reads whole blocks. M3 reports decoding **15× faster than M2 at a million "
-             "tokens**.")
+             "tokens**†.")
     T2 = 32
     g2 = np.random.default_rng(3)
     q2, k2 = g2.normal(size=(T2, 8)), g2.normal(size=(T2, 8))
@@ -370,15 +370,15 @@ def sparse(doc: Doc):
     doc.callout("test", None, ["`test_block_sparse_selects_whole_contiguous_blocks`",
                                "`test_block_sparse_with_every_block_is_full_attention`"])
 
-    doc.section("9.3  DeepSeek V4 (April 2026): shrink the cache and the reading")
-    doc.para("DeepSeek V4 combines nearly every idea so far:")
+    doc.section("9.3  DeepSeek V4 (April 2026†): shrink the cache and the reading")
+    doc.para("As reported†, DeepSeek V4 combines nearly every idea so far:")
     doc.bullets([
         "All heads share **one** key/value head (like MQA, Chapter 5), four times wider than a normal head.",
         "**Compressed sparse attention** (half the layers): every 4 tokens are squeezed into 1 learned summary "
         "entry, and an indexer reads the best 1,024 entries.",
         "**Heavily compressed attention** (the other half): every 128 tokens become 1 entry, and all entries are read.",
         "A **sliding window** of the last 128 exact tokens keeps nearby text sharp.",
-        "Result at 1M tokens: **27 %** of V3.2's compute per token and **10 %** of its KV cache.",
+        "Reported result at 1M tokens: **27 %** of V3.2's compute per token and **10 %** of its KV cache†.",
     ])
     doc.steps([
         "**Compress.** Each complete group of r tokens becomes one entry: a learned weighted average of its keys "
@@ -422,7 +422,7 @@ def sparse(doc: Doc):
         box(ax, 4.6, H - 1.55, 2.6, 0.35, "green: exact sliding window", fc=tint(COL["out"], 0.7), ec=COL["out"], fs=6.3)
         box(ax, 7.75, H - 1.55, 3.0, 0.35, f"reads: {kk} summaries + {w} tokens = {kk + w} entries", fc="#fff",
             ec=COL["grey"], fs=6.3, bold=True)
-    doc.figure(fig_v4, 1.3, "A DeepSeek V4-style read computed with `compress_kv`. The query reads 11 entries "
+    doc.figure(fig_v4, 1.3, "A V4-style read (compressed summaries + window) computed with `compress_kv`. The query reads 11 entries "
                "instead of 40 tokens, and the cache stores 10 summaries + the window instead of 40 tokens.")
     doc.callout("test", None, [
         "`test_compression_turns_ratio_tokens_into_one_entry`, `test_compressed_entry_with_uniform_mix_is_the_mean`",

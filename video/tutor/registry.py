@@ -31,6 +31,17 @@ def file_key(name: str) -> str:
     return name[2:].split("_", 1)[0]
 
 
+def available_keys() -> list[str]:
+    """Every episode KEY, read from the file names only (no episode module is imported)."""
+    return [file_key(os.path.splitext(os.path.basename(p))[0])
+            for p in sorted(glob.glob(os.path.join(HERE, "episodes", "ep*.py")))]
+
+
+def resolve_key(arg: str) -> str:
+    """A KEY as typed on the command line -> the KEY in the file name: "intro" and "00" stay, "0" -> "00"."""
+    return arg if arg in available_keys() else arg.zfill(2)
+
+
 def discover(keys=None) -> list[EpisodeInfo]:
     """All episodes (or only `keys`), sorted by ORDER. Only the selected files are imported."""
     found = []

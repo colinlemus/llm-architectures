@@ -9,7 +9,11 @@ flows onto a new page when the current one is full:
     doc.figure(draw_fn, height=3.0, caption="...")   # draw_fn(fig, rect) draws inside rect
     doc.save("guide.pdf")
 
-Inline markup: **bold**, *italic*, `code`, $mathtext$, and \\$ for a literal dollar sign.
+Inline markup: **bold**, *italic*, `code`, $mathtext$; \\$, \\* and \\` print a literal $, * or `.
+Use escape_markup(text) to print text verbatim (for example a test docstring that contains dt*B).
+
+A dagger (†) marks a reported claim about a specific real model. Any page that shows one gets a
+footnote (DAGGER_NOTE) saying what it means, the way a printed book explains its symbols.
 """
 from __future__ import annotations
 
@@ -57,7 +61,11 @@ _STYLE_PROPS = {
     "math": dict(family="DejaVu Sans"),
 }
 _TOKEN = re.compile(r"(\*\*.+?\*\*|`[^`]+`|\$[^$]+\$|\*(?=\S)[^*]+?(?<=\S)\*)")
-_DOLLAR = "\u0000"
+# Escaped characters are swapped for private placeholders before tokenising, so the tokeniser never sees them.
+_ESCAPES = {"\\$": "\u0000", "\\*": "\u0001", "\\`": "\u0002"}
+DAGGER = "†"
+DAGGER_NOTE = ("† Reported claim about a specific model, as stated in the source video or by its developers; "
+               "not verified by this project's tests.")
 
 
 # ------------------------------------------------------------------ text measurement
@@ -95,11 +103,19 @@ def math_height(tex: str, size: float) -> float:
 
 
 # ------------------------------------------------------------------ markup + wrapping
+def escape_markup(text: str) -> str:
+    """Escape every markup character so parse_markup() returns `text` unchanged, in the normal style."""
+    if not isinstance(text, str):
+        raise ValueError(f"text must be a string, got {type(text).__name__}")
+    return text.replace("$", "\\$").replace("*", "\\*").replace("`", "\\`")
+
+
 def parse_markup(text: str) -> list[tuple[str, str]]:
     """Split inline markup into (text, style) segments. Raises on unclosed ** ` or $."""
     if not isinstance(text, str):
         raise ValueError(f"text must be a string, got {type(text).__name__}")
-    text = text.replace("\\$", _DOLLAR)
+    for esc, placeholder in _ESCAPES.items():
+        text = text.replace(esc, placeholder)
     out: list[tuple[str, str]] = []
     pos = 0
     for m in _TOKEN.finditer(text):
@@ -120,7 +136,12 @@ def parse_markup(text: str) -> list[tuple[str, str]]:
     for seg, style in out:
         if style == "normal" and ("**" in seg or "`" in seg or "$" in seg):
             raise ValueError(f"unclosed markup near: {seg.strip()[:40]!r}")
-    return [(t.replace(_DOLLAR, "$"), s) for t, s in out]
+    restored = []
+    for t, s in out:
+        for esc, placeholder in _ESCAPES.items():
+            t = t.replace(placeholder, esc[1])
+        restored.append((t, s))
+    return restored
 
 
 def wrap_runs(runs: list[tuple[str, str]], width_pt: float, size: float = BODY):
@@ -190,6 +211,7 @@ class Doc:
         self.cover_art = None
         self.cover_lines: list[str] = []
         self.toc_links: list[tuple[int, tuple[float, float, float, float], int]] = []
+        self.dagger_pages: set[int] = set()   # content pages that show a † and so need DAGGER_NOTE
 
     # ---------------------------------------------------------------- page mechanics
     @property
@@ -211,6 +233,8 @@ class Doc:
         return 0.0 if self.fig is None else self.y - MB
 
     def _t(self, x: float, y: float, s: str, **kw):
+        if DAGGER in s:   # every piece of page text goes through here, so no † can slip past the footnote
+            self.dagger_pages.add(len(self.pages) - 1)
         return self.fig.text(x / PAGE_W, y / PAGE_H, s, **kw)
 
     def _rect(self, x, y, w, h, **kw):
@@ -483,6 +507,8 @@ class Doc:
             if level == 1:
                 y -= 0.1
             label = f"{number}   {title}" if number else title
+            if DAGGER in label:   # a section title with a reported claim: this contents page needs the footnote too
+                fig.dagger = True
             fig.text(x / PAGE_W, (y - 0.16) / PAGE_H, label, va="baseline", **props(style, size, C["ink"]))
             fig.text((PAGE_W - MR) / PAGE_W, (y - 0.16) / PAGE_H, str(page_no), ha="right", va="baseline",
                      **props(style, size, C["ink"]))
@@ -513,12 +539,14 @@ class Doc:
             self.cover_art(fig, [ML / PAGE_W, 0.08, TEXT_W / PAGE_W, 0.5])
         return fig
 
-    def _decorate(self, fig: Figure, page_no: int, running: str, opener: bool):
+    def _decorate(self, fig: Figure, page_no: int, running: str, opener: bool, dagger: bool = False):
         if not opener:
             fig.text(ML / PAGE_W, (PAGE_H - 0.55) / PAGE_H, self.header, **props("normal", 7.8, C["muted"]))
             fig.text((PAGE_W - MR) / PAGE_W, (PAGE_H - 0.55) / PAGE_H, running, ha="right", **props("bold", 7.8, C["muted"]))
             fig.patches.append(Rectangle((ML / PAGE_W, (PAGE_H - 0.62) / PAGE_H), TEXT_W / PAGE_W, 0.01 / PAGE_H,
                                          transform=fig.transFigure, color=C["rule"], lw=0))
+        if dagger:   # sits in the bottom margin, below the last line of content and above the page number
+            fig.text(ML / PAGE_W, 0.66 / PAGE_H, DAGGER_NOTE, **props("italic", 6.8, C["muted"]))
         fig.text(0.5, 0.45 / PAGE_H, str(page_no), ha="center", **props("normal", 8.5, C["muted"]))
 
     def save(self, path: str, metadata: dict | None = None, png_dir: str | None = None, png_dpi: int = 70) -> int:
@@ -527,9 +555,11 @@ class Doc:
         n_toc = len(self._toc_pages(0))
         front = [self._cover()] + self._toc_pages(1 + n_toc)
         for i, fig in enumerate(front[1:], start=2):
-            self._decorate(fig, i, "Contents", opener=False)
+            self._decorate(fig, i, "Contents", opener=False, dagger=getattr(fig, "dagger", False))
+        self.front_figures = front
         for i, fig in enumerate(self.pages):
-            self._decorate(fig, len(front) + i + 1, self.page_running[i], self.page_is_opener[i])
+            self._decorate(fig, len(front) + i + 1, self.page_running[i], self.page_is_opener[i],
+                           dagger=i in self.dagger_pages)
         meta = {"Title": self.title, "Subject": self.subtitle, "Creator": "scripts/make_guide_pdf.py",
                 "CreationDate": None}
         meta.update(metadata or {})

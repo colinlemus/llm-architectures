@@ -31,15 +31,21 @@ CHAPTERS = [
 ]
 
 
+TITLE = "LLM Architectures, Step by Step"
+# The cover credits the source video by name: this guide follows its chapters and running example.
+SUBTITLE = ("An unofficial companion to Zachary Huang's video \"Give Me 2 Hours, I'll Make LLM Architectures "
+            "Click Forever\": every method, explained and tested")
+COVER_LINES = [
+    "Every method in the video, from GPT-2's block to today's frontier, rebuilt in plain NumPy.",
+    "Every computed number and figure comes from this project's code; every mechanism is tested.",
+    "Not affiliated with or endorsed by Zachary Huang. Watch his video first:",
+    "www.youtube.com/watch?v=CRHeytFA65g",
+]
+
+
 def build() -> Doc:
-    doc = Doc(title="LLM Architectures, Step by Step",
-              subtitle="Every method from \"Give Me 2 Hours, I'll Make LLM Architectures Click Forever\", explained and tested",
-              header="LLM Architectures, Step by Step")
-    doc.cover_lines = [
-        "From GPT-2's block to DeepSeek V4, Kimi K3 and diffusion decoding.",
-        "Every number, matrix and curve here is computed by this project's NumPy code,",
-        "and every claim is checked by a test in tests/.",
-    ]
+    doc = Doc(title=TITLE, subtitle=SUBTITLE, header=TITLE)
+    doc.cover_lines = list(COVER_LINES)
     doc.cover_art = ch_basics.draw_map
     for chapter in CHAPTERS:
         t0 = time.time()

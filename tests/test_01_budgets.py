@@ -42,13 +42,23 @@ def test_attention_flops_grow_linearly_with_context():
     assert b == pytest.approx(2 * a)
 
 
-def test_conversations_that_fit_requires_weights_to_fit():
+@pytest.mark.parametrize("weight_bytes", [100e9, 80e9])
+def test_conversations_that_fit_requires_weights_to_fit(weight_bytes):
+    """Weights larger than the 80 GB GPU, or exactly filling it, leave no room for any KV cache: an error,
+    not a silent answer of 0 conversations."""
     with pytest.raises(ValueError):
-        conversations_that_fit(weight_bytes=100e9, kv_bytes_per_token=1)
+        conversations_that_fit(weight_bytes=weight_bytes, kv_bytes_per_token=1)
+
+
+def test_a_negative_sequence_length_is_rejected():
+    """A KV cache for -1 tokens is meaningless, so kv_cache_bytes refuses it instead of returning a negative size."""
+    with pytest.raises(ValueError):
+        kv_cache_bytes(1.0, -1)
 
 
 @pytest.mark.parametrize("bad", [dict(n_heads=30, n_kv_heads=8), dict(d_model=0)])
 def test_invalid_configs_are_rejected(bad):
+    """Query heads must be a multiple of KV heads (30 is not a multiple of 8), and every size must be positive."""
     base = dict(vocab_size=10, d_model=8, n_layers=1, n_heads=4, n_kv_heads=2, head_dim=2, ffn_hidden=8)
     base.update(bad)
     with pytest.raises(ValueError):

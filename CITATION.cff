@@ -1,0 +1,36 @@
+cff-version: 1.2.0
+message: >-
+  If you use this course or its code, please cite it as below. It is an independent,
+  unofficial companion to Zachary Huang's video listed under references; please credit
+  that video too.
+type: software
+title: "LLM Architectures: every method, built and tested"
+abstract: >-
+  Every LLM architecture idea from GPT-2 to today's frontier models, implemented in plain
+  NumPy with tests that prove how each one works, an illustrated PDF guide built from the
+  code, and a narrated video course. Follows the chapters of Zachary Huang's video
+  "Give Me 2 Hours, I'll Make LLM Architectures Click Forever".
+authors:
+  - family-names: Lemus
+    given-names: Colin
+version: "0.1.0"
+license:
+  - MIT
+  - CC-BY-4.0
+repository-code: "https://github.com/colinlemus/llm-architectures"
+url: "https://github.com/colinlemus/llm-architectures"
+keywords:
+  - large language models
+  - transformer
+  - attention
+  - numpy
+  - education
+  - mixture of experts
+references:
+  - type: video
+    title: "Give Me 2 Hours, I'll Make LLM Architectures Click Forever"
+    authors:
+      - family-names: Huang
+        given-names: Zachary
+    medium: YouTube
+    url: "https://www.youtube.com/watch?v=CRHeytFA65g"

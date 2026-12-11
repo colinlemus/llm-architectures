@@ -16,11 +16,14 @@ def test_plain_stream_keeps_growing_so_each_edit_becomes_a_sliver(g):
 
 
 def test_sinkhorn_makes_a_doubly_stochastic_junction(g):
+    """Sinkhorn-Knopp turns any square matrix of logits into one with non-negative entries whose rows and
+    columns each sum to 1."""
     J = sinkhorn_knopp(g.normal(size=(4, 4)) * 3)
     assert is_doubly_stochastic(J)
 
 
 def test_doubly_stochastic_junctions_never_amplify(g):
+    """A doubly stochastic junction has spectral norm 1: it can shuffle and average lanes, never enlarge them."""
     J = sinkhorn_knopp(g.normal(size=(4, 4)))
     assert np.linalg.norm(J, 2) <= 1 + 1e-9
 
@@ -38,6 +41,9 @@ def test_unconstrained_junctions_explode_but_mhc_stays_stable(g):
 
 
 def test_hyper_connection_layer_reads_mixes_and_writes(g):
+    """Read the lanes with `pre` (here their mean), run the layer, write its edit into each lane scaled by
+    `post`: lane 0 (post 1) gets the whole edit, lane 1 (post 0) none of it. The general formula, with a
+    random junction, is pinned in test_17_reference_values.py."""
     n, d = 4, 6
     H = g.normal(size=(n, d))
     pre, post = np.full(n, 1 / n), np.array([1.0, 0.0, 0.5, 0.0])
@@ -48,6 +54,7 @@ def test_hyper_connection_layer_reads_mixes_and_writes(g):
 
 
 def test_attention_residual_weights_are_shares_that_sum_to_one(g):
+    """The weights over earlier layers' outputs are a softmax: all positive, summing to 1."""
     prev = g.normal(size=(6, 8))
     _, w = attention_residual_input(prev, g.normal(size=8))
     assert w.sum() == pytest.approx(1.0) and np.all(w > 0)
@@ -63,6 +70,7 @@ def test_a_layer_can_reach_back_and_pick_an_early_layer(g):
 
 
 def test_attention_residual_input_stays_bounded_unlike_the_plain_sum(g):
+    """A weighted average of 64 outputs is never longer than the longest one, while their plain sum is."""
     prev = g.normal(size=(64, 16))
     mixed, _ = attention_residual_input(prev, g.normal(size=16))
     assert np.linalg.norm(mixed) <= np.linalg.norm(prev, axis=1).max() + 1e-9
@@ -70,11 +78,13 @@ def test_attention_residual_input_stays_bounded_unlike_the_plain_sum(g):
 
 
 def test_block_attention_residuals_attend_over_fewer_items(g):
+    """32 earlier layers in blocks of 8: the layer attends over just 4 block summaries."""
     prev = g.normal(size=(32, 8))
     _, w, n_blocks = block_attention_residual_input(prev, g.normal(size=8), block_size=8)
     assert n_blocks == 4 and w.shape == (4,)
 
 
 def test_junction_must_be_square():
+    """A junction maps n lanes to n lanes, so a 3 x 4 matrix is refused."""
     with pytest.raises(ValueError):
         sinkhorn_knopp(np.ones((3, 4)))

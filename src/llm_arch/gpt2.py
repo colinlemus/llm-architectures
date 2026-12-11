@@ -16,19 +16,18 @@ from __future__ import annotations
 
 import numpy as np
 
-from .common import causal_mask, gelu, require, rng, scaled_dot_product_attention
-
-
-def layer_norm(x, gamma, beta, eps: float = 1e-5):
-    mean = x.mean(-1, keepdims=True)
-    var = x.var(-1, keepdims=True)
-    return (x - mean) / np.sqrt(var + eps) * gamma + beta
+from .common import causal_mask, gelu, require, require_int, rng, scaled_dot_product_attention
+from .norms import layer_norm  # the same validated LayerNorm as chapter 2 (no second copy)
 
 
 class TinyGPT2:
     def __init__(self, vocab_size: int = 50, d_model: int = 32, n_heads: int = 4,
                  n_layers: int = 2, max_len: int = 64, seed: int = 0):
-        require(vocab_size > 1 and d_model > 0 and n_layers > 0 and max_len > 0, "sizes must be positive")
+        vocab_size = require_int("vocab_size", vocab_size, 2)
+        d_model = require_int("d_model", d_model, 1)
+        n_heads = require_int("n_heads", n_heads, 1)   # checked before the modulo below
+        n_layers = require_int("n_layers", n_layers, 1)
+        max_len = require_int("max_len", max_len, 1)
         require(d_model % n_heads == 0, f"d_model {d_model} must be divisible by n_heads {n_heads}")
         self.vocab_size, self.d_model, self.n_heads = vocab_size, d_model, n_heads
         self.n_layers, self.max_len, self.head_dim = n_layers, max_len, d_model // n_heads
@@ -107,13 +106,30 @@ class TinyGPT2:
         hd = self.head_dim
         return [dict(k=np.zeros((self.n_heads, 0, hd)), v=np.zeros((self.n_heads, 0, hd))) for _ in self.layers]
 
+    def _check_cache(self, cache) -> int:
+        """A cache must have one entry per layer, laid out for THIS model, and every layer
+        must hold the same tokens. Returns how many tokens it holds (the next position)."""
+        n = len(cache) if isinstance(cache, (list, tuple)) else None
+        require(n == self.n_layers,
+                f"cache has {n} layers but the model has {self.n_layers}; start one with new_cache()")
+        for i, c in enumerate(cache):
+            require(isinstance(c, dict) and "k" in c and "v" in c, f"cache layer {i} must be a dict with 'k' and 'v'")
+        pos = int(np.shape(cache[0]["k"])[1]) if np.ndim(cache[0]["k"]) == 3 else -1
+        want = (self.n_heads, pos, self.head_dim)
+        for i, c in enumerate(cache):
+            require(np.shape(c["k"]) == want and np.shape(c["v"]) == want,
+                    f"cache layer {i} holds k {np.shape(c['k'])} and v {np.shape(c['v'])}, expected {want}: "
+                    "every layer must hold the same tokens, laid out (n_heads, T, head_dim) for this model")
+        return pos
+
     def forward_step(self, token: int, cache: list[dict]):
         """Process ONE new token, reading earlier tokens only from the KV cache."""
-        pos = cache[0]["k"].shape[1]
+        token = require_int("token", token, 0)
+        require(token < self.vocab_size, "token id out of vocabulary")
+        pos = self._check_cache(cache)
         require(pos < self.max_len, "KV cache is full (max_len reached)")
-        require(0 <= int(token) < self.vocab_size, "token id out of vocabulary")
-        x = (self.wte[int(token)] + self.wpe[pos])[None, :]
-        for layer, c in zip(self.layers, cache):
+        x = (self.wte[token] + self.wpe[pos])[None, :]
+        for layer, c in zip(self.layers, cache):   # same length: checked above
             h = layer_norm(x, layer["ln1_g"], layer["ln1_b"])
             q, k, v = np.split(h @ layer["W_qkv"] + layer["b_qkv"], 3, axis=-1)
             c["k"] = np.concatenate([c["k"], self._split(k)], axis=1)
@@ -126,7 +142,9 @@ class TinyGPT2:
     def generate(self, prompt, n_new: int):
         """Greedy decoding with a KV cache: prefill the prompt, then one token per pass."""
         prompt = self._check_tokens(prompt)
-        require(n_new >= 0 and prompt.size + n_new <= self.max_len, "too many tokens requested")
+        n_new = require_int("n_new", n_new, 0)
+        require(prompt.size + n_new <= self.max_len,
+                f"prompt ({prompt.size}) + n_new ({n_new}) tokens exceed max_len={self.max_len}")
         cache = self.new_cache()
         logits = None
         for tok in prompt:

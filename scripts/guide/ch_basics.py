@@ -7,11 +7,30 @@ from llm_arch import budgets
 from llm_arch.common import causal_mask, gelu, scaled_dot_product_attention, softmax
 from llm_arch.gpt2 import TinyGPT2
 
+from .ch_attention import sam_mla_bytes_per_token
 from .draw import COL, INK, MUTED, arrow, box, cbox, grid, heat, heat_axes, ican, label, plot_axes, plus, split, tint
 from .layout import C, Doc
 
 GB = 1e9
 CFG = budgets.LLAMA_3_1_8B
+
+# The map's labels: (where on the block the label points, text, budget chips). Engram is tagged "C" (compute):
+# it frees early layers from rebuilding phrases and keeps its tables in cheap host RAM, as Table 2.5 says.
+MAP_NOTES = [
+    ("emb_top", "Ch 3  RoPE · NoPE (positions inside every layer)", ("C",)),
+    ("emb_low", "Ch 13 Engram: hashed phrase lookup beside the embedding", ("C",)),
+    ("norm1", "Ch 3  RMSNorm · QK-Norm", ()),
+    ("attn+0.55", "Ch 4  FlashAttention (same math, faster)", ("C",)),
+    ("attn+0.25", "Ch 5  MQA · GQA (share keys & values)", ("KV",)),
+    ("attn-0.05", "Ch 6  MLA (compress keys & values)", ("KV",)),
+    ("attn-0.35", "Ch 7  sliding windows · sinks · gates", ("KV", "C")),
+    ("attn-0.65", "Ch 8  linear attention · DeltaNet · Mamba · hybrids", ("KV", "C")),
+    ("attn-0.95", "Ch 9  sparse attention: DSA · block · compressed", ("C", "KV")),
+    ("mlp+0.2", "Ch 3  SwiGLU · no biases", ()),
+    ("mlp-0.15", "Ch 10-11  Mixture of Experts (many MLPs, use a few)", ("C",)),
+    ("stream", "Ch 12  mHC lanes · attention residuals", ()),
+    ("out", "Ch 13  multi-token prediction · diffusion", ("passes",)),
+]
 
 
 # =========================================================================== map
@@ -54,21 +73,17 @@ def draw_map(fig, rect, compact=False):
     arrow(ax, (bx, yf - 0.2), (bx, yo + 0.28))
     arrow(ax, (bx, yo - 0.28), (bx, yn + 0.21))
     # annotations ------------------------------------------------------------
-    notes = [
-        (ys["emb"] + 0.1, "Ch 3  RoPE · NoPE (positions inside every layer)", ("C",), bx + bw / 2),
-        (ys["emb"] - 0.25, "Ch 13 Engram: hashed phrase lookup beside the embedding", ("W",), bx + bw / 2),
-        (yn1, "Ch 3  RMSNorm · QK-Norm", (), bx + 0.45 + (bw - 0.4) / 2),
-        (ya + 0.55, "Ch 4  FlashAttention (same math, faster)", ("C",), bx + 0.45 + (bw - 0.4) / 2),
-        (ya + 0.25, "Ch 5  MQA · GQA (share keys & values)", ("KV",), bx + 0.45 + (bw - 0.4) / 2),
-        (ya - 0.05, "Ch 6  MLA (compress keys & values)", ("KV",), bx + 0.45 + (bw - 0.4) / 2),
-        (ya - 0.35, "Ch 7  sliding windows · sinks · gates", ("KV", "C"), bx + 0.45 + (bw - 0.4) / 2),
-        (ya - 0.65, "Ch 8  linear attention · DeltaNet · Mamba · hybrids", ("KV", "C"), bx + 0.45 + (bw - 0.4) / 2),
-        (ya - 0.95, "Ch 9  sparse attention: DSA · block · compressed", ("C", "KV"), bx + 0.45 + (bw - 0.4) / 2),
-        (ym + 0.2, "Ch 3  SwiGLU · no biases", (), bx + 0.45 + (bw - 0.4) / 2),
-        (ym - 0.15, "Ch 10-11  Mixture of Experts (many MLPs, use a few)", ("C",), bx + 0.45 + (bw - 0.4) / 2),
-        (yp2 - 0.5, "Ch 12  mHC lanes · attention residuals", (), sx + 0.2),
-        (yo, "Ch 13  multi-token prediction · diffusion", ("passes",), bx + bw / 2),
-    ]
+    block_right = bx + 0.45 + (bw - 0.4) / 2
+    anchors = {   # where each MAP_NOTES label points: (y, x of the part it points at)
+        "emb_top": (ys["emb"] + 0.1, bx + bw / 2), "emb_low": (ys["emb"] - 0.25, bx + bw / 2),
+        "norm1": (yn1, block_right),
+        "attn+0.55": (ya + 0.55, block_right), "attn+0.25": (ya + 0.25, block_right),
+        "attn-0.05": (ya - 0.05, block_right), "attn-0.35": (ya - 0.35, block_right),
+        "attn-0.65": (ya - 0.65, block_right), "attn-0.95": (ya - 0.95, block_right),
+        "mlp+0.2": (ym + 0.2, block_right), "mlp-0.15": (ym - 0.15, block_right),
+        "stream": (yp2 - 0.5, sx + 0.2), "out": (yo, bx + bw / 2),
+    }
+    notes = [(anchors[key][0], text, tags, anchors[key][1]) for key, text, tags in MAP_NOTES]
     tx = 5.35
     chip = {"W": ("weights", COL["weights"]), "C": ("compute", COL["compute"]), "KV": ("KV cache", COL["kv"]),
             "passes": ("passes", "#7a4fa3")}
@@ -98,10 +113,21 @@ def draw_map(fig, rect, compact=False):
 # =========================================================================== front
 def start_here(doc: Doc):
     doc.chapter("", "Start here", "What this guide is, how it is organised, and the one idea behind everything")
-    doc.para("This guide explains every architecture idea from Zachary Huang's video *Give Me 2 Hours, I'll Make "
-             "LLM Architectures Click Forever*, one step at a time. Every number, heatmap and curve in it was "
-             "computed by the NumPy code in this project (`src/llm_arch/`), and every claim it makes is "
-             "checked by a test in `tests/`. If a picture here says two things are equal, a test proves it.")
+    doc.para("This guide is an **unofficial, independent companion** to Zachary Huang's video *Give Me 2 Hours, "
+             "I'll Make LLM Architectures Click Forever* (www.youtube.com/watch?v=CRHeytFA65g). It follows the "
+             "video's chapters and its running example, and explains every architecture idea in it one step at a "
+             "time. It is not affiliated with or endorsed by Zachary Huang: watch his video first, then use this "
+             "guide and the code to make each idea concrete.")
+    doc.para("Every computed number, heatmap and curve in it comes from the NumPy code in this project "
+             "(`src/llm_arch/`), and every mechanism it describes is checked by a test in `tests/`. If a picture "
+             "here says two things are equal, a test proves it.")
+    doc.callout("warn", "Facts about real models are marked †", [
+        "A **†** marks a **reported claim** about a specific model: its size, layout, training choices, speed or "
+        "benchmark results, as stated in the source video or by the model's developers. This project cannot "
+        "verify those. Its tests check the mechanisms and the arithmetic, not the vendors' numbers.",
+        "The sizes of Llama 3.1 8B and GPT-2 small come from their published configs†; everything derived from "
+        "them is computed here. Check a model's card before relying on a † fact.",
+    ])
     doc.callout("idea", "The one idea of the whole guide", [
         "Almost every large language model released since 2019 is **still GPT-2's block**: attention, then an "
         "MLP, stacked dozens of times, with a residual stream running through.",
@@ -123,13 +149,8 @@ def start_here(doc: Doc):
              "long conversations of up to **131,072 tokens**. Sam's three problems are exactly the three budgets: "
              "the weights must fit (16 GB), every token costs compute, and each long conversation's KV cache "
              "costs 17 GB. Most chapters end by asking: *how many of Sam's conversations fit now?*")
-    doc.section("The map")
-    doc.para("The figure below is the GPT block. Every later chapter replaces one labelled part. Keep coming "
-             "back to it: when a chapter feels abstract, find its label here.")
-    doc.figure(lambda f, r: draw_map(f, r), height=6.0,
-               caption="The GPT block and where each chapter's swap plugs in. Coloured chips at the bottom are the three budgets.")
     doc.section("Notation used everywhere")
-    doc.table(["symbol", "meaning", "Llama 3.1 8B"], [
+    doc.table(["symbol", "meaning", "Llama 3.1 8B†"], [
         ["T  or  t", "number of tokens in the text so far (context length); t is one position", "up to 131,072"],
         ["d", "model width: numbers per token in the residual stream", "4,096"],
         ["L", "number of layers (blocks)", "32"],
@@ -141,14 +162,41 @@ def start_here(doc: Doc):
         ["BF16", "2-byte number format used to store weights and caches", "2 bytes"],
     ], widths=[1.1, 4.2, 1.5])
     doc.section("How to use this guide with the code")
-    doc.code("""cd "LLM Architectures"
-python -m pytest -v                     # every claim in this guide, as a passing test
+    doc.code("""git clone https://github.com/colinlemus/llm-architectures
+cd llm-architectures
+pip install -e ".[dev]"                 # or: pip install numpy matplotlib pytest
+python -m pytest -q                     # the whole test suite
 python -m pytest tests/test_08_linear_attention.py -v    # one chapter's tests
 python scripts/make_diagrams.py         # regenerate docs/diagrams/*.png
 python scripts/make_guide_pdf.py        # rebuild this PDF""", title="terminal")
     doc.para("A good way to study: read a chapter here, open its module in `src/llm_arch/`, then break "
-             "something on purpose (remove the causal mask, set a gate to 1, drop the bias) and watch which "
-             "test fails. Appendix A lists every test and what it proves.")
+             "something on purpose in your own copy and watch a test fail. Each of these breaks was checked to "
+             "fail the test named after it (undo it afterwards with `git checkout -- src`):")
+    doc.bullets([
+        "`causal_mask` (common.py): return all `True` → `test_causal_mask_future_tokens_cannot_change_the_past` "
+        "fails, and so do many others.",
+        "`flash_attention` (attention.py): drop the rescale by `corr` of the running sums → "
+        "`test_flash_attention_equals_softmax_attention` fails.",
+        "`mla_attention_naive` (mla.py): apply RoPE to the rebuilt keys K → "
+        "`test_absorbed_mla_equals_rebuilding_every_key_and_value` fails (Section 6.3 explains why).",
+        "`sigmoid_bias_router` (moe.py): choose experts by the scores without the bias → "
+        "`test_aux_loss_free_balancing_evens_out_a_lopsided_router` fails.",
+    ])
+    doc.para("Appendix A lists every test of the methods and what each one checks.")
+    doc.section("How this guide was made")
+    doc.para("The code, the tests, this guide's text and figures, and the video course's pipeline were written "
+             "with AI assistance (Claude Code, Anthropic's coding agent), directed and reviewed by the maintainer. "
+             "The video course's narration is a synthetic voice (Kokoro text-to-speech), not a recording of a "
+             "person. That is one more reason every mechanism here is backed by a test you can run: trust the "
+             "tests, not the prose.")
+    # The map goes last: its 6-inch figure would otherwise leave half of a page empty in the middle of
+    # Start here. keep() moves the heading and its intro to the figure's page instead of orphaning them.
+    doc.keep(7.2)
+    doc.section("The map")
+    doc.para("The figure below is the GPT block. Every later chapter replaces one labelled part. Keep coming "
+             "back to it: when a chapter feels abstract, find its label here.")
+    doc.figure(lambda f, r: draw_map(f, r), height=6.0,
+               caption="The GPT block and where each chapter's swap plugs in. Coloured chips at the bottom are the three budgets.")
 
 
 # =========================================================================== chapter 0
@@ -310,7 +358,7 @@ def foundations(doc: Doc):
     doc.section("0.5  Bytes, FLOPs, and the two phases of serving")
     doc.para("Every number the model stores takes space. Modern models store weights and caches in **BF16**: "
              "2 bytes per number. So a model's weight memory is simply `parameters × 2 bytes`.")
-    doc.table(["unit", "bytes", "used for"], [
+    doc.table(["unit", "size", "used for"], [
         ["KiB (kibibyte)", "1,024", "KV cache per token (Llama 3.1 8B: 128 KiB)"],
         ["GB (gigabyte)", "1,000,000,000", "GPU memory (80 GB), weights (16 GB), whole caches (17 GB)"],
         ["GFLOP", "10⁹ floating point operations", "compute per token (≈ 16 GFLOPs for 8B weights)"],
@@ -715,8 +763,8 @@ def three_budgets(doc: Doc):
     doc.figure(fig_three, 2.0, "The three budgets, with Sam's numbers (Llama 3.1 8B in BF16).")
 
     doc.section("2.1  Budget 1: weight memory")
-    doc.para("The parameters must sit in GPU memory the whole time. Here is Llama 3.1 8B's configuration and where "
-             "its weights live, counted matrix by matrix by `dense_param_breakdown`:")
+    doc.para("The parameters must sit in GPU memory the whole time. Here is Llama 3.1 8B's published "
+             "configuration† and where its weights live, counted matrix by matrix by `dense_param_breakdown`:")
     doc.table(["setting", "value", "meaning"], [
         ["vocab_size", f"{CFG.vocab_size:,}", "rows in the embedding table"],
         ["d_model", f"{CFG.d_model:,}", "numbers per token in the stream"],
@@ -817,7 +865,7 @@ def three_budgets(doc: Doc):
              "values decides the answer.")
     layouts = [("MHA: 32 KV heads", budgets.kv_cache_bytes_per_token(32, 32, 128)),
                ("GQA: 8 KV heads (Llama 3.1)", per_tok),
-               ("MLA: 512 + 64 latent", 32 * 576 * 2),
+               ("MLA: 512 + 64 latent", sam_mla_bytes_per_token()),
                ("MQA: 1 KV head", budgets.kv_cache_bytes_per_token(32, 1, 128))]
 
     def fig_gpu(fig, rect):

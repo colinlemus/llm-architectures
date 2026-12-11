@@ -6,6 +6,10 @@
 * QK-Norm: RMSNorm applied to each query and key head before scoring, so one "loud"
   key cannot win every match and blow up the softmax during training.
 Both sit in front of attention and in front of the MLP ("pre-norm").
+
+eps keeps a constant (or all-zero) row from dividing by zero, so it must be > 0.
+These are the plain textbook formulas: entries beyond ~1e154 overflow when squared,
+far outside anything a real hidden state holds.
 """
 from __future__ import annotations
 
@@ -16,6 +20,7 @@ from .common import as_array, require
 
 def layer_norm(x, gamma=None, beta=None, eps: float = 1e-5):
     x = as_array("x", x)
+    require(eps > 0, f"eps must be > 0 (it guards the division for constant rows), got {eps}")
     y = (x - x.mean(-1, keepdims=True)) / np.sqrt(x.var(-1, keepdims=True) + eps)
     if gamma is not None:
         y = y * gamma
@@ -26,6 +31,7 @@ def layer_norm(x, gamma=None, beta=None, eps: float = 1e-5):
 
 def rms_norm(x, gamma=None, eps: float = 1e-6):
     x = as_array("x", x)
+    require(eps > 0, f"eps must be > 0 (it guards the division for all-zero rows), got {eps}")
     y = x / np.sqrt(np.mean(x * x, axis=-1, keepdims=True) + eps)
     return y * gamma if gamma is not None else y
 

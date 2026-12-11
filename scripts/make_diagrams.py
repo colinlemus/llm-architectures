@@ -15,6 +15,7 @@ import numpy as np  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, "src"))
+sys.path.insert(0, os.path.join(ROOT, "scripts"))   # for guide.recipes, shared with the PDF guide
 OUT = os.path.join(ROOT, "docs", "diagrams")
 
 from llm_arch import budgets, frontier, mtp  # noqa: E402
@@ -30,13 +31,16 @@ from llm_arch.residuals import attention_residual_input, propagate_through_junct
 from llm_arch.sinks import attention_with_learned_sink, streaming_llm_mask  # noqa: E402
 from llm_arch.sparse_attention import block_select_mask, topk_select_mask  # noqa: E402
 
+from guide.recipes import gemma_style_kv_bytes  # noqa: E402
+
 plt.rcParams.update({"figure.dpi": 130, "font.size": 9, "axes.spines.top": False, "axes.spines.right": False})
 GB = 1e9
 
 
 def save(fig, name):
     path = os.path.join(OUT, name)
-    fig.tight_layout()
+    if fig.get_layout_engine() is None:   # figures made with layout="constrained" already lay themselves out
+        fig.tight_layout()
     fig.savefig(path, bbox_inches="tight")
     plt.close(fig)
     print(f"wrote {os.path.relpath(path, ROOT)}")
@@ -69,22 +73,26 @@ def fig_masks():
     q, k = g.normal(size=(t, 8)), g.normal(size=(t, 8))
     scores = np.where(causal_mask(t), q @ k.T, -np.inf)
     panels = [
-        ("Causal (GPT-2)", causal_mask(t)),
-        ("Sliding window w=4\n(Mistral, Gemma, GPT-OSS)", sliding_window_mask(t, 4)),
-        ("Chunked, chunk=4 (Llama 4)", chunked_mask(t, 4)),
-        ("StreamingLLM: 2 sinks + window 4", streaming_llm_mask(t, 4, 2)),
-        ("DSA: top-4 by indexer score", topk_select_mask(scores, 4)),
-        ("Block sparse: 2 blocks of 4\n(MiniMax M3)", block_select_mask(q, k, 4, 2)),
+        ("Causal\n(GPT-2)", causal_mask(t)),
+        ("Sliding window, w=4\n(Mistral, Gemma, GPT-OSS†)", sliding_window_mask(t, 4)),
+        ("Chunked, chunk=4\n(Llama 4†)", chunked_mask(t, 4)),
+        ("StreamingLLM\n2 sinks + window 4", streaming_llm_mask(t, 4, 2)),
+        ("DSA\ntop-4 by indexer score", topk_select_mask(scores, 4)),
+        ("Block sparse, 2 blocks of 4\n(MiniMax M3†)", block_select_mask(q, k, 4, 2)),
     ]
-    fig, axes = plt.subplots(2, 3, figsize=(10, 7))
-    for ax, (title, m) in zip(axes.ravel(), panels):
+    # Constrained layout keeps the two-line panel titles clear of the row above and of the suptitle.
+    fig, axes = plt.subplots(2, 3, figsize=(10, 7.4), layout="constrained")
+    for i, (ax, (title, m)) in enumerate(zip(axes.ravel(), panels)):
         ax.imshow(m, cmap="Blues", vmin=0, vmax=1.3)
-        ax.set_title(title)
-        ax.set_xlabel("key (token read)")
-        ax.set_ylabel("query (token reading)")
+        ax.set_title(title, fontsize=9)
+        if i >= 3:
+            ax.set_xlabel("key (token read)")
+        if i % 3 == 0:
+            ax.set_ylabel("query (token reading)")
         ax.set_xticks([])
         ax.set_yticks([])
-    fig.suptitle("Who reads whom: every attention mask in the video (dark = read)")
+    fig.suptitle("Who reads whom: every attention mask in the video (dark = read)\n"
+                 "† model names are reported in the video, not verified here", fontsize=10)
     save(fig, "02_masks.png")
 
 
@@ -209,13 +217,12 @@ def fig_memory_vs_context():
     curves = {
         "full GQA every layer (Llama 3.1 8B)": L * per_layer_gqa * ctx,
         "MLA (latent 512 + rope 64)": L * (512 + 64) * 2 * ctx,
-        # 32 layers at 5 sliding : 1 global -> ~27 window layers (cache capped at 1024) + 5 global layers
-        "sliding 1024 : global = 5 : 1 (Gemma)": [5 * per_layer_gqa * c + 27 * per_layer_gqa * min(c, 1024)
-                                                  for c in ctx],
+        # 32 layers at 5 sliding : 1 global, the same recipe the PDF guide draws (guide/recipes.py)
+        "sliding 1024 : global = 5 : 1 (Gemma style)": gemma_style_kv_bytes(ctx, per_layer_gqa, n_layers=L),
         "hybrid 3 linear : 1 full": [hybrid_memory_bytes(hybrid_layer_pattern(L, 3), c, per_layer_gqa, 32 * 128 * 128 * 2)
                                      for c in ctx],
         "pure linear attention (fixed state)": np.full_like(ctx, L * 32 * 128 * 128 * 2),
-        "DeepSeek V4 Flash (~3,500 B/token, video)": 3500 * ctx,
+        "DeepSeek V4 Flash (~3,500 B/token, reported in the video†)": 3500 * ctx,
     }
     fig, ax = plt.subplots(figsize=(8, 4.4))
     for name, ys in curves.items():
@@ -279,13 +286,13 @@ def fig_moe():
     b.axhline(1, color="gray", ls="--")
     b.set_xlabel("training step")
     b.set_ylabel("busiest expert / average")
-    b.set_title("Aux-loss-free balancing (DeepSeek V3)")
+    b.set_title("Aux-loss-free balancing (DeepSeek V3† style)")
     names = ["Mixtral", "DeepSeek V3", "Kimi K2", "Qwen 3.5", "Kimi K3"]
     experts = [8, 256, 384, 512, 896]
     c.bar(names, experts, color="#4C72B0")
     for i, e in enumerate(experts):
         c.text(i, e, str(e), ha="center", va="bottom")
-    c.set_title("Experts per layer keep growing")
+    c.set_title("Experts per layer keep growing (reported†)")
     c.tick_params(axis="x", rotation=30)
     save(fig, "10_moe.png")
 
@@ -315,7 +322,7 @@ def fig_mhc():
     im = b.imshow(weights, cmap="viridis")
     b.set_xlabel("earlier layer output")
     b.set_ylabel("layer reading its input")
-    b.set_title("Attention residuals (Kimi K3): each layer picks\nits mix of earlier layers (rows sum to 1)")
+    b.set_title("Attention residuals (Kimi K3†): each layer picks\nits mix of earlier layers (rows sum to 1)")
     fig.colorbar(im, ax=b)
     a.plot(plain, label="plain stream size (sum of unit edits)", color="gray")
     a.legend(fontsize=7)
@@ -327,7 +334,7 @@ def fig_mtp_diffusion():
     p = np.linspace(0, 1, 50)
     for nd in (1, 2, 3):
         a.plot(p, [mtp.expected_tokens_per_pass(x, nd) for x in p], label=f"{nd} draft(s)")
-    a.axvspan(0.85, 0.90, color="orange", alpha=0.2, label="DeepSeek V3 acceptance")
+    a.axvspan(0.85, 0.90, color="orange", alpha=0.2, label="DeepSeek V3 acceptance (reported†)")
     a.set_xlabel("chance each draft is accepted")
     a.set_ylabel("tokens written per main-model pass")
     a.set_title("Multi-token prediction")
@@ -359,7 +366,7 @@ def fig_frontier():
     ax.imshow(m, cmap="Greens", vmin=0, vmax=1.4, aspect="auto")
     ax.set_xticks(range(len(swaps)), swaps, rotation=60, ha="right")
     ax.set_yticks(range(len(models)), models)
-    ax.set_title("Every model is GPT-2's block with some parts swapped (as stated in the video)")
+    ax.set_title("Every model is GPT-2's block with some parts swapped (as reported in the video†)")
     save(fig, "13_frontier.png")
 
 

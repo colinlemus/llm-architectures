@@ -1,8 +1,10 @@
 # 02 · Better parts: RoPE, NoPE, QK-Norm, RMSNorm, SwiGLU, no biases
 
-> Video 21:36–32:02 · Code: `positions.py`, `norms.py`, `mlp.py` · Tests: `test_03_positions.py`, `test_04_norms_mlp.py`
+> Video 21:36–32:02 · PDF chapter 3 · Code: `positions.py`, `norms.py`, `mlp.py` · Tests: `test_03_positions.py`, `test_04_norms_mlp.py`
 
-Between GPT-2 and Llama 3 almost every lab made the same four small swaps.
+> † marks a reported claim: a fact about a specific model as reported in the video or by its developers. The tests check the mechanism, not the claim.
+
+Between GPT-2 and Llama 3† almost every lab made the same four small swaps.
 
 ```mermaid
 flowchart LR
@@ -35,11 +37,11 @@ flowchart LR
 * A rotation keeps lengths, so it only changes *direction* (`test_rope_is_a_rotation_so_lengths_are_preserved`).
 * Rotating q by m and k by n gives a score that depends only on **m − n**, so it encodes relative position (`test_rope_scores_depend_only_on_relative_distance`).
 * Fast pairs are the “second hand” (tell neighbours apart), slow pairs are the “hour hand” (tell far tokens apart).
-* **Llama 3.1 scaling** slows only the slow hands by 8× so 131,072 tokens stay in a range it was trained on, then trains briefly on long text (`test_llama31_scaling_slows_only_the_slow_hands`).
+* **Llama 3.1 scaling** slows only the slow hands by 8×† so 131,072 tokens stay in a range it was trained on, then trains briefly on long text (`test_llama31_scaling_slows_only_the_slow_hands`).
 
 ![rope](diagrams/03_rope.png)
 
-**NoPE** – because RoPE lives inside each layer, a layer can simply leave it off and match by content alone; the causal mask still leaks order. Llama 4, Mistral Large 4 and Kimi K3 skip RoPE every 4th layer. Qwen tried it and kept RoPE.
+**NoPE** – because RoPE lives inside each layer, a layer can simply leave it off and match by content alone; the causal mask still leaks order. Llama 4, Mistral Large 4 and Kimi K3 skip RoPE every 4th layer†. Qwen tried it and kept RoPE†.
 
 ## Norms: LayerNorm → RMSNorm, plus QK-Norm
 * **LayerNorm**: `(x − mean)/std · γ + β`.

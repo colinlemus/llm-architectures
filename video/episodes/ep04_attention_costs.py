@@ -131,8 +131,7 @@ def anim_quadratic(s: V.Slide, p: float):
         s.text(x, 8.5, "for ONE head of ONE layer", size=22, style="bold", color=COL["warn"])
 
 
-_PURPLES = matplotlib.colormaps["Purples"].copy()
-_PURPLES.set_bad("white")
+_PURPLES = matplotlib.colormaps["Purples"].with_extremes(bad="white")
 _VLIM = np.nanpercentile(SCORES2, [2, 98])
 _KIND = {"full": (tint(COL["attn"], 0.45), COL["attn"]), "diag": (tint(COL["compute"], 0.45), COL["compute"]),
          "skip": ("#e9ebf0", "#c4c9d2")}

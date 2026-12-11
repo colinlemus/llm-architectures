@@ -174,8 +174,8 @@ def build() -> Episode:
     if CFG.n_heads * CFG.head_dim != CFG.d_model:
         raise ValueError("H x hd no longer equals d: rewrite the notation check beat")
 
-    ep = Episode(" ", "Start Here", speech=SPEECH)   # " ": no number on screen (see report.md)
-    card = lambda active=None: Still(lambda: V.card_episode(" ", "Start Here", SUBTITLE, AGENDA, active),  # noqa: E731
+    ep = Episode("", "Start Here", speech=SPEECH)    # "": no number, so the label and card show just the title
+    card = lambda active=None: Still(lambda: V.card_episode("", "Start Here", SUBTITLE, AGENDA, active),  # noqa: E731
                                      full=True)
     sec = lambda k, t, line: Still(lambda: V.card_section(k, t, line), full=True)  # noqa: E731
 

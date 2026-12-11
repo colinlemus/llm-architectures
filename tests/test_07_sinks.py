@@ -15,12 +15,18 @@ def test_softmax_must_spend_all_of_its_attention(g):
 
 
 def test_streaming_llm_keeps_the_first_tokens_forever():
+    """Late tokens read the sink tokens plus the recent window (at most n_sink + window keys), but the sinks
+    are still causal: early tokens never read sink tokens that come after them."""
     m = streaming_llm_mask(20, window=4, n_sink=2)
     assert m[19, 0] and m[19, 1] and not m[19, 2] and m[19, 16]
     assert m.sum(1).max() == 6
+    m4 = streaming_llm_mask(20, window=4, n_sink=4)
+    assert np.all(m4 <= causal_mask(20))
+    assert list(np.where(m4[1])[0]) == [0, 1]
 
 
 def test_streaming_llm_without_sinks_is_a_sliding_window():
+    """With n_sink=0 nothing is kept from the start: the mask is exactly the sliding window."""
     np.testing.assert_array_equal(streaming_llm_mask(12, 3, n_sink=0), sliding_window_mask(12, 3))
 
 
@@ -33,6 +39,7 @@ def test_learned_sink_soaks_up_leftover_attention(g):
 
 
 def test_a_very_low_sink_is_ordinary_attention(g):
+    """A sink logit of -1e9 gets no weight, so attention with a learned sink falls back to plain attention."""
     q, k, v = g.normal(size=(5, 4)), g.normal(size=(5, 4)), g.normal(size=(5, 3))
     out, _, _ = attention_with_learned_sink(q, k, v, causal_mask(5), sink_logit=-1e9)
     ref, _ = scaled_dot_product_attention(q, k, v, causal_mask(5))
@@ -40,12 +47,14 @@ def test_a_very_low_sink_is_ordinary_attention(g):
 
 
 def test_a_head_can_say_nothing_with_a_high_sink(g):
+    """A sink logit of 50 takes essentially all the weight, so the head's output is ~0: it can stay silent."""
     q, k, v = g.normal(size=(5, 4)), g.normal(size=(5, 4)), g.normal(size=(5, 3))
     out, _, _ = attention_with_learned_sink(q, k, v, causal_mask(5), sink_logit=50.0)
     assert np.abs(out).max() < 1e-15
 
 
 def test_gated_attention_can_silence_or_pass_a_head(g):
+    """A gate pre-activation of -20 per input closes a head (output ~0); +20 opens it (output unchanged)."""
     heads = g.normal(size=(2, 3, 4))
     x = np.ones((3, 5))
     W = np.zeros((5, 8))
@@ -57,5 +66,6 @@ def test_gated_attention_can_silence_or_pass_a_head(g):
 
 
 def test_gated_attention_validates_gate_shape(g):
+    """2 heads of width 4 need an 8-wide gate projection; a 7-wide one is refused."""
     with pytest.raises(ValueError):
         gated_attention(g.normal(size=(2, 3, 4)), np.ones((3, 5)), np.zeros((5, 7)))

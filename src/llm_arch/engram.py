@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from .common import as_array, require, rng, sigmoid
+from .common import as_array, require, require_int, rng, sigmoid
 from .norms import rms_norm
 
 _PRIME = (1 << 61) - 1
@@ -20,24 +20,26 @@ _PRIME = (1 << 61) - 1
 
 def ngram_hash(ngram, table_size: int, seed: int = 0) -> int:
     """Deterministic polynomial hash of a tuple of token ids into [0, table_size)."""
-    require(table_size > 0, "table_size must be positive")
+    table_size = require_int("table_size", table_size, 1)
     h = (seed * 1_000_003 + 0x9E3779B97F4A7C15) % _PRIME
     for tok in ngram:
-        h = (h * 1_099_511_628_211 + int(tok) + 1) % _PRIME
+        h = (h * 1_099_511_628_211 + require_int("token", tok, 0) + 1) % _PRIME
     return int(h % table_size)
 
 
 class EngramMemory:
     def __init__(self, table_size: int = 4096, d_model: int = 16, orders=(2, 3), seed: int = 0):
-        require(table_size > 0 and d_model > 0 and len(orders) > 0, "invalid Engram sizes")
-        require(all(n >= 2 for n in orders), "n-gram orders must be >= 2")
+        table_size, d_model = require_int("table_size", table_size, 1), require_int("d_model", d_model, 1)
+        require(len(orders) > 0, "need at least one n-gram order")
+        require(all(require_int("order", n) >= 2 for n in orders), "n-gram orders must be >= 2")
+        require(len(set(orders)) == len(orders), f"n-gram orders must be distinct, got {tuple(orders)}")
         g = rng(seed)
         self.orders, self.table_size, self.d_model = tuple(orders), table_size, d_model
         self.tables = {n: g.normal(0, 0.5, (table_size, d_model)) for n in self.orders}
 
     def lookup(self, tokens):
         """Return (memory vectors (T, d), rows read per token, set of (order,row) touched)."""
-        tokens = [int(t) for t in tokens]
+        tokens = [require_int("token", t, 0) for t in tokens]
         require(len(tokens) > 0, "need at least one token")
         out = np.zeros((len(tokens), self.d_model))
         reads = np.zeros(len(tokens), dtype=int)

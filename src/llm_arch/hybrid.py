@@ -9,12 +9,17 @@ cache. Labs interleave them:
 """
 from __future__ import annotations
 
-from .common import require
+from .common import require, require_int
 
 
 def hybrid_layer_pattern(n_layers: int, linear_per_full: int) -> list[str]:
-    """E.g. (8, 3) -> [lin, lin, lin, full, lin, lin, lin, full]."""
-    require(n_layers > 0 and linear_per_full >= 0, "invalid pattern request")
+    """E.g. (8, 3) -> [lin, lin, lin, full, lin, lin, lin, full].
+
+    Every (linear_per_full + 1)-th layer is full. If linear_per_full >= n_layers the
+    stack never reaches a full layer and is purely linear; 0 gives all full layers.
+    """
+    n_layers = require_int("n_layers", n_layers, 1)
+    linear_per_full = require_int("linear_per_full", linear_per_full, 0)
     period = linear_per_full + 1
     return ["full" if (i + 1) % period == 0 else "linear" for i in range(n_layers)]
 

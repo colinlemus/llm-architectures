@@ -55,6 +55,8 @@ def build_srt(cues) -> str:
     for i, (a, b, text) in enumerate(cues, 1):
         if b <= a:
             raise ValueError(f"cue {i} ends before it starts")
+        if re.search(r"\n[ \t]*\n", text):     # a blank line ends a cue in SRT: the rest would be lost on reading
+            raise ValueError(f"cue {i} text contains a blank line: {text[:60]!r}")
         blocks.append(f"{i}\n{srt_time(a)} --> {srt_time(b)}\n{text}\n")
     return "\n".join(blocks)
 
@@ -171,14 +173,36 @@ def to_speech(text: str, extra=()) -> str:
     return text
 
 
-_SRT_BLOCK = re.compile(r"(\d+):(\d\d):(\d\d),(\d{3}) --> (\d+):(\d\d):(\d\d),(\d{3})\n(.*?)(?:\n\n|\Z)", re.S)
+_SRT_TIME = r"(\d+):(\d\d):(\d\d)[,.](\d{3})"          # "," is the standard; "." is a common hand-edit
+_SRT_TIMING = re.compile(rf"^\s*{_SRT_TIME}\s*-->\s*{_SRT_TIME}\s*$")
 
 
 def parse_srt(text: str) -> list[tuple[float, float, str]]:
+    """SRT text -> [(start, end, text)]. Blocks are separated by blank lines; each is an optional index line,
+    a timing line and the caption text. A block without a readable timing line raises ValueError: the
+    full-course captions are merged from these, and a silently dropped cue would just vanish from the video."""
     def secs(h, m, s, ms):
         return int(h) * 3600 + int(m) * 60 + int(s) + int(ms) / 1000
-    return [(round(secs(*g[0:4]), 3), round(secs(*g[4:8]), 3), g[8].strip("\n"))
-            for g in _SRT_BLOCK.findall(text.replace("\r\n", "\n"))]
+    cues = []
+    body = text.replace("\r\n", "\n").lstrip("﻿").strip("\n")
+    for block in re.split(r"\n[ \t]*\n", body):
+        if not block.strip():
+            continue
+        lines = block.split("\n")
+        if lines[0].strip().isdigit():
+            lines = lines[1:]
+        m = _SRT_TIMING.match(lines[0]) if lines else None
+        if m is None:
+            raise ValueError(f"SRT block without a readable timing line: {block[:80]!r}")
+        g = m.groups()
+        cues.append((round(secs(*g[0:4]), 3), round(secs(*g[4:8]), 3), "\n".join(lines[1:])))
+    return cues
+
+
+def concat_entry(path: str) -> str:
+    """One `file` line of an ffmpeg concat list. Inside '...' a quote is written '\\'' (close, escaped quote,
+    reopen), so a checkout under /home/o'brien/ still works."""
+    return "file '" + path.replace("'", "'\\''") + "'"
 
 
 def merge_srts(parts) -> str:

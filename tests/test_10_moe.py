@@ -9,16 +9,25 @@ from llm_arch.moe import (expert_combinations, expert_load, make_swiglu_expert, 
 
 @pytest.fixture
 def experts():
+    """8 small SwiGLU experts (d_model 8, hidden 16), each with its own weights."""
     return [make_swiglu_expert(8, 16, seed=i) for i in range(8)]
 
 
 def test_mixtral_router_picks_two_of_eight_and_weights_sum_to_one(g):
-    idx, w, _ = softmax_topk_router(g.normal(size=(10, 8)), g.normal(size=(8, 8)), k=2)
+    """Mixtral's router picks the 2 experts with the LARGEST logits for each token (two different ones),
+    and their mixing weights sum to 1. Its full router probabilities form one distribution per token."""
+    x, W = g.normal(size=(10, 8)), g.normal(size=(8, 8))
+    idx, w, probs = softmax_topk_router(x, W, k=2)
     assert idx.shape == (10, 2) and np.all(idx[:, 0] != idx[:, 1])
     np.testing.assert_allclose(w.sum(1), 1)
+    logits = x @ W
+    for t in range(10):
+        assert logits[t, idx[t]].min() >= np.delete(logits[t], idx[t]).max()
+    np.testing.assert_allclose(probs.sum(1), 1)
 
 
 def test_moe_output_is_the_weighted_sum_of_chosen_experts(g, experts):
+    """A token's output is w1 * expert_a(x) + w2 * expert_b(x), and only those 2 of the 8 experts run."""
     x = g.normal(size=(4, 8))
     idx, w, _ = softmax_topk_router(x, g.normal(size=(8, 8)), k=2)
     out, stats = moe_layer(x, experts, idx, w)
@@ -29,7 +38,8 @@ def test_moe_output_is_the_weighted_sum_of_chosen_experts(g, experts):
 
 
 def test_one_expert_with_k1_is_just_a_dense_mlp(g):
-    e = make_swiglu_expert(8, 16, seed=0)
+    """MoE with a single expert, always chosen with weight 1, is the ordinary dense MLP."""
+    e =make_swiglu_expert(8, 16, seed=0)
     x = g.normal(size=(3, 8))
     out, _ = moe_layer(x, [e], np.zeros((3, 1), int), np.ones((3, 1)))
     np.testing.assert_allclose(out, e(x))
@@ -43,13 +53,15 @@ def test_mixtral_total_vs_active_parameters():
 
 
 def test_fine_grained_experts_give_vastly_more_combinations():
-    """Same compute: 2 of 8 big experts (28 combos) vs 16 of 64 quarter-size ones (billions)."""
+    """Same compute: 2 of 8 big experts (28 combos) vs 16 of 64 eighth-size ones (16 x E/8 = 2 x E),
+    about 4.9 x 10^14 combinations."""
     assert expert_combinations(8, 2) == 28
     assert expert_combinations(64, 16) > 4e14
 
 
 def test_shared_expert_sees_every_token(g, experts):
-    shared = make_swiglu_expert(8, 16, seed=99)
+    """A shared expert adds shared(x) to every token's output on top of the routed experts: 3 expert calls each."""
+    shared =make_swiglu_expert(8, 16, seed=99)
     x = g.normal(size=(5, 8))
     idx, w, _ = softmax_topk_router(x, g.normal(size=(8, 8)), k=2)
     with_shared, stats = moe_layer(x, experts, idx, w, shared_experts=[shared])
@@ -59,6 +71,8 @@ def test_shared_expert_sees_every_token(g, experts):
 
 
 def test_aux_loss_is_one_when_balanced_and_large_when_collapsed():
+    """Switch's balance loss N * sum(f_i P_i) is 1.0 for an even spread and N (=4) when one expert takes
+    every token (top-1) with all the router probability."""
     n = 4
     probs = np.full((8, n), 1 / n)
     balanced = np.arange(8).reshape(8, 1) % n
@@ -69,14 +83,20 @@ def test_aux_loss_is_one_when_balanced_and_large_when_collapsed():
 
 
 def test_bias_changes_who_is_picked_but_never_how_much_they_count(g):
+    """DeepSeek V3's balance bias decides WHO is picked: -10 pushes the favourite out, +10 pulls an outsider
+    in. The mixing weights still come from the affinities alone: even the expert that only got in thanks
+    to its +10 bias counts with its own score, not its score + 10."""
     x, W = g.normal(size=(6, 8)), g.normal(size=(8, 8))
-    idx0, w0, s = sigmoid_bias_router(x, W, k=2)
-    bias = np.zeros(8)
-    bias[idx0[0, 0]] = -10.0                      # push the favourite out
-    idx1, w1, _ = sigmoid_bias_router(x, W, k=2, bias=bias)
-    assert idx0[0, 0] not in idx1[0]
-    chosen = np.take_along_axis(s, idx1, 1)
-    np.testing.assert_allclose(w1, chosen / chosen.sum(1, keepdims=True))  # weights from scores only
+    idx0, _, s = sigmoid_bias_router(x, W, k=2)
+    favourite = idx0[0, 0]
+    outsider = [e for e in range(8) if e not in idx0[0]][0]
+    for expert, nudge in ((favourite, -10.0), (outsider, +10.0)):
+        bias = np.zeros(8)
+        bias[expert] = nudge
+        idx1, w1, _ = sigmoid_bias_router(x, W, k=2, bias=bias)
+        assert (expert in idx1[0]) == (nudge > 0)
+        chosen = np.take_along_axis(s, idx1, 1)
+        np.testing.assert_allclose(w1, chosen / chosen.sum(1, keepdims=True))  # weights from scores only
 
 
 def test_aux_loss_free_balancing_evens_out_a_lopsided_router(g):
@@ -114,6 +134,8 @@ def test_zero_experts_return_the_token_and_cost_no_math(g, experts):
     assert list(stats["real_expert_calls"]) == [1, 0]
 
 
-def test_expert_index_out_of_range_is_rejected(g, experts):
+@pytest.mark.parametrize("bad_id", [8, -1])
+def test_expert_index_out_of_range_is_rejected(g, experts, bad_id):
+    """Only ids 0..7 name an expert here: 8 does not exist, and -1 would silently run the last expert."""
     with pytest.raises(ValueError):
-        moe_layer(g.normal(size=(1, 8)), experts, np.array([[8]]), np.array([[1.0]]))
+        moe_layer(g.normal(size=(1, 8)), experts, np.array([[bad_id]]), np.array([[1.0]]))

@@ -220,8 +220,7 @@ def heat(ax, M, title="", cmap="Blues", vmin=None, vmax=None, fmt=None, fs=6, xl
     M = np.asarray(M, dtype=float)
     shown = np.where(mask, M, np.nan) if mask is not None else M
     import matplotlib
-    cm = matplotlib.colormaps[cmap].copy()
-    cm.set_bad("#eceef2")
+    cm = matplotlib.colormaps[cmap].with_extremes(bad="#eceef2")
     im = ax.imshow(shown, cmap=cm, vmin=vmin, vmax=vmax, aspect="equal")
     if fmt:
         lo = np.nanmin(shown) if vmin is None else vmin

@@ -9,4 +9,19 @@ __pycache__/
 .pytest_cache/
 .DS_Store
 .venv/
+venv/
 .claude/settings.local.json
+# packaging artefacts from `pip install -e .`, `pip wheel` or `python -m build`
+build/
+dist/
+*.egg-info/
+# editor and tool leftovers
+*.tmp*
+*~
+*.orig
+*.rej
+
+# release audit working files
+.audit/
+.coverage
+htmlcov/

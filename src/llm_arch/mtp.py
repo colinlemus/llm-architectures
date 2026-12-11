@@ -12,16 +12,20 @@ from typing import Callable, Sequence
 
 import numpy as np
 
-from .common import as_array, require
+from .common import as_array, require, require_int
 from .norms import rms_norm
 
 
 def mtp_draft_logits(h_last, next_token_embedding, W_proj, W_out):
-    """DeepSeek V3 MTP module (one depth): combine the main model's final hidden state
-    with the embedding of the token it just wrote, project, and predict one more token."""
+    """A simplified DeepSeek V3 MTP module (one depth): combine the main model's final
+    hidden state with the embedding of the token it just wrote, project, and predict one
+    more token with the shared output head. Simplified: the real module also runs one
+    Transformer block between the projection and the output head."""
     h = np.concatenate([rms_norm(as_array("h_last", h_last, 1)),
                         rms_norm(as_array("next_token_embedding", next_token_embedding, 1))])
+    W_proj, W_out = as_array("W_proj", W_proj, 2), as_array("W_out", W_out, 2)
     require(W_proj.shape[0] == h.shape[0], "W_proj must take [h ; emb]")
+    require(W_out.shape[0] == W_proj.shape[1], "W_out must take the projection's output")
     return (h @ W_proj) @ W_out
 
 
@@ -46,6 +50,8 @@ def expected_tokens_per_pass(acceptance: float, n_drafts: int) -> float:
 
 
 def greedy_decode(target_next: Callable[[list[int]], int], prompt: Sequence[int], n_new: int):
+    """Plain decoding: one main-model pass per new token. Returns (tokens, passes)."""
+    n_new = require_int("n_new", n_new, 0)
     out = list(prompt)
     for _ in range(n_new):
         out.append(target_next(out))
@@ -55,7 +61,7 @@ def greedy_decode(target_next: Callable[[list[int]], int], prompt: Sequence[int]
 def speculative_decode(target_next: Callable[[list[int]], int], draft_next: Callable[[list[int]], int],
                        prompt: Sequence[int], n_new: int, n_drafts: int):
     """Returns (tokens, number of main-model passes)."""
-    require(n_drafts >= 0 and n_new >= 0, "invalid sizes")
+    n_new, n_drafts = require_int("n_new", n_new, 0), require_int("n_drafts", n_drafts, 0)
     out, passes = list(prompt), 0
     while len(out) - len(prompt) < n_new:
         drafts, ctx = [], list(out)

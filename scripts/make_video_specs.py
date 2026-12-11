@@ -414,7 +414,7 @@ def write(path, text, force):
     if os.path.exists(path) and not force:
         print(f"  keep    {os.path.relpath(path, ROOT)}")
         return
-    with open(path, "w") as fh:
+    with open(path, "w", encoding="utf-8") as fh:     # specs contain → and ·; the locale default may be cp1252
         fh.write(text)
     print(f"  wrote   {os.path.relpath(path, ROOT)}")
 
