@@ -26,8 +26,8 @@ WHO IT'S FOR
 Developers, students and engineers who use LLMs and want to understand how they work inside. You need high-school algebra and some patience. No machine-learning background is assumed: Episode 0 builds the foundations.
 
 RESOURCES
-📄 80-page illustrated guide (PDF): <ADD LINK>
-💻 Code: every method in plain NumPy, with tests that prove each claim: <ADD LINK>
+📄 80-page illustrated guide (PDF): https://github.com/colinlemus/llm-architectures/blob/main/docs/LLM_Architectures_Guide.pdf
+💻 Code: every method in plain NumPy, with tests that prove each claim: https://github.com/colinlemus/llm-architectures
 
 CREDIT
 This course is based on Zachary Huang's video "Give Me 2 Hours, I'll Make LLM Architectures Click Forever": https://www.youtube.com/watch?v=CRHeytFA65g. Go watch it.

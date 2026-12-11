@@ -17,8 +17,8 @@ The title carries the search keywords ("LLM architectures explained", "full cour
   token may read; the faded upper triangle is the masked future).
 
 ## Description, tags, pinned comment
-- `description.txt`: paste as is. **Replace the two `<ADD LINK>` lines** with links to the PDF and code, or
-  delete them. The 16 timestamps become clickable chapters automatically (they start at 0:00:00).
+- `description.txt`: paste as is (it links the PDF and the code on GitHub). The 16 timestamps become clickable
+  chapters automatically (they start at 0:00:00).
 - `tags.txt`: paste into Tags (460/500 characters).
 - `pinned_comment.txt`: post it as a comment and pin it. It lists all 103 sections with clickable timestamps.
 
