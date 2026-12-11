@@ -1,0 +1,1000 @@
+1
+00:00:00,250 --> 00:00:03,735
+Welcome to episode nine, sparse attention.
+
+2
+00:00:03,735 --> 00:00:08,345
+Last time we squeezed the whole past into
+one small, blurry memory.
+
+3
+00:00:08,345 --> 00:00:10,830
+Today we take the opposite bet.
+
+4
+00:00:10,830 --> 00:00:13,641
+We keep every single
+token in the cache, but
+
+5
+00:00:13,641 --> 00:00:16,580
+each new token reads only
+the few that matter.
+
+6
+00:00:17,330 --> 00:00:19,190
+Here is the plan.
+
+7
+00:00:19,190 --> 00:00:22,750
+First, DSA, DeepSeek Sparse Attention.
+
+8
+00:00:22,750 --> 00:00:25,938
+A tiny, cheap scorer
+skims every past token,
+
+9
+00:00:25,938 --> 00:00:29,125
+and the real attention
+reads only the top k.
+
+10
+00:00:29,875 --> 00:00:33,410
+Second, block sparse attention, from
+MiniMax.
+
+11
+00:00:33,410 --> 00:00:37,535
+Same idea, but it reads whole
+blocks of neighbouring tokens,
+
+12
+00:00:37,535 --> 00:00:41,660
+because GPUs are much faster at
+reading memory in long runs.
+
+13
+00:00:42,410 --> 00:00:47,745
+And third, DeepSeek V4, which combines
+nearly every idea in this series.
+
+14
+00:00:47,745 --> 00:00:51,095
+It shrinks the cache and the reading at
+the same time.
+
+15
+00:00:51,845 --> 00:00:54,080
+First, a quick look back.
+
+16
+00:00:54,080 --> 00:00:58,205
+From episodes zero and two:
+every decode step reads the
+
+17
+00:00:58,205 --> 00:01:02,865
+whole KV cache, so long contexts
+get slow and memory hungry.
+
+18
+00:01:02,865 --> 00:01:07,400
+From episode five: all heads can share one
+key and value head.
+
+19
+00:01:07,400 --> 00:01:10,930
+And episodes seven and eight
+saved memory by throwing
+
+20
+00:01:10,930 --> 00:01:15,285
+information away, with a sliding
+window or a fixed-size memory.
+
+21
+00:01:15,285 --> 00:01:17,560
+Today, nothing is thrown away.
+
+22
+00:01:18,310 --> 00:01:19,920
+Part one.
+
+23
+00:01:19,920 --> 00:01:27,220
+DSA, DeepSeek Sparse Attention, introduced
+with DeepSeek V3.2 in late 2025.
+
+24
+00:01:27,970 --> 00:01:30,030
+Here is the hard part.
+
+25
+00:01:30,030 --> 00:01:34,415
+To know which tokens matter, it seems you
+must look at all of them.
+
+26
+00:01:34,415 --> 00:01:38,850
+But looking at all of them is exactly the
+cost we want to avoid.
+
+27
+00:01:38,850 --> 00:01:42,004
+The trick is to look
+twice: once, very cheaply,
+
+28
+00:01:42,004 --> 00:01:45,225
+at everything, and then
+carefully at only a few.
+
+29
+00:01:45,975 --> 00:01:49,085
+Picture a researcher in a huge library.
+
+30
+00:01:49,085 --> 00:01:52,520
+They do not read every book to answer one
+question.
+
+31
+00:01:52,520 --> 00:01:55,732
+They skim the catalogue
+cards, which is fast, pull
+
+32
+00:01:55,732 --> 00:01:59,105
+the few most promising
+books, and read only those.
+
+33
+00:01:59,105 --> 00:02:02,780
+DSA's catalogue is called the lightning
+indexer.
+
+34
+00:02:03,530 --> 00:02:06,040
+DSA works in three steps.
+
+35
+00:02:06,040 --> 00:02:07,950
+Step one, skim.
+
+36
+00:02:07,950 --> 00:02:12,785
+The lightning indexer scores the new token
+against every past token.
+
+37
+00:02:12,785 --> 00:02:16,030
+It is cheap on purpose:
+just a few small heads,
+
+38
+00:02:16,030 --> 00:02:18,860
+low precision eight-bit
+math, and a ReLU.
+
+39
+00:02:19,610 --> 00:02:21,645
+Step two, select.
+
+40
+00:02:21,645 --> 00:02:24,780
+Keep the k past tokens with the highest
+scores.
+
+41
+00:02:24,780 --> 00:02:29,305
+In DeepSeek V3.2, k is two thousand and
+forty eight.
+
+42
+00:02:30,055 --> 00:02:32,090
+Step three, attend.
+
+43
+00:02:32,090 --> 00:02:36,304
+Run ordinary softmax attention,
+the same kind we built in
+
+44
+00:02:36,304 --> 00:02:40,825
+episode one, but over only those
+k tokens' keys and values.
+
+45
+00:02:40,825 --> 00:02:43,425
+Every other token is simply skipped.
+
+46
+00:02:44,175 --> 00:02:48,810
+Here is the indexer's score for new token
+t and past token s.
+
+47
+00:02:48,810 --> 00:02:51,696
+Each indexer head takes
+a dot product between
+
+48
+00:02:51,696 --> 00:02:54,870
+its small query and the
+past token's small key.
+
+49
+00:02:54,870 --> 00:02:58,105
+A ReLU clips negative results to zero.
+
+50
+00:02:58,105 --> 00:03:00,640
+Then a learned weight
+says how much to trust
+
+51
+00:03:00,640 --> 00:03:02,830
+each head, and the
+heads are added up.
+
+52
+00:03:03,580 --> 00:03:05,615
+Two details matter.
+
+53
+00:03:05,615 --> 00:03:10,052
+Because of the ReLU, a score is
+never negative: a past token is
+
+54
+00:03:10,052 --> 00:03:13,875
+either somewhat relevant, or it
+scores exactly zero.
+
+55
+00:03:13,875 --> 00:03:17,235
+And there is no softmax inside the
+indexer.
+
+56
+00:03:17,235 --> 00:03:22,285
+It only has to rank the tokens, not share
+anything out, so it can stay tiny.
+
+57
+00:03:23,035 --> 00:03:28,845
+Let us watch it on real numbers from the
+project's code: sixteen tokens, top 4.
+
+58
+00:03:28,845 --> 00:03:31,080
+We follow token 12.
+
+59
+00:03:31,080 --> 00:03:35,015
+First the indexer scores the 13 tokens it
+can see.
+
+60
+00:03:35,015 --> 00:03:41,600
+Token 4 gets the highest score, 4.06, and
+token 10 scores exactly zero.
+
+61
+00:03:41,600 --> 00:03:45,985
+Then the 4 highest light up: tokens 0, 1,
+4 and 5.
+
+62
+00:03:45,985 --> 00:03:48,935
+Only those 4 go into the real attention.
+
+63
+00:03:49,685 --> 00:03:52,620
+Now look at the attention weights at the
+bottom.
+
+64
+00:03:52,620 --> 00:03:57,181
+The indexer liked token 4
+best, but the real attention
+
+65
+00:03:57,181 --> 00:04:02,155
+gives it only 0.10, and gives
+the most, 0.35, to token 1.
+
+66
+00:04:02,155 --> 00:04:03,915
+That is fine.
+
+67
+00:04:03,915 --> 00:04:07,450
+The indexer only decides who gets into the
+room.
+
+68
+00:04:07,450 --> 00:04:11,275
+The real attention still decides how much
+each one counts.
+
+69
+00:04:12,025 --> 00:04:15,860
+Here is the same computation for every row
+at once.
+
+70
+00:04:15,860 --> 00:04:19,845
+Rows are reading tokens, and columns are
+past tokens.
+
+71
+00:04:19,845 --> 00:04:22,880
+Panel one shows the indexer scores.
+
+72
+00:04:22,880 --> 00:04:26,343
+The upper right is empty
+because no token sees its
+
+73
+00:04:26,343 --> 00:04:30,430
+future, and the many pale cells
+are scores at or near zero.
+
+74
+00:04:31,180 --> 00:04:34,365
+Panel two keeps the top 4 in each row.
+
+75
+00:04:34,365 --> 00:04:37,400
+The first 4 rows keep
+everything they can see,
+
+76
+00:04:37,400 --> 00:04:40,925
+because they have 4 tokens
+or fewer to choose from.
+
+77
+00:04:40,925 --> 00:04:44,131
+After that, every row
+keeps exactly 4, and they
+
+78
+00:04:44,131 --> 00:04:47,200
+are scattered: not simply
+the nearest tokens.
+
+79
+00:04:47,950 --> 00:04:52,860
+Panel three is the real attention, run
+only over the chosen cells.
+
+80
+00:04:52,860 --> 00:04:56,530
+Every row reads at most 4
+tokens, and its shares still
+
+81
+00:04:56,530 --> 00:05:00,335
+add up to one, because the
+softmax runs over just those.
+
+82
+00:05:01,085 --> 00:05:05,390
+Follow row 12 across all three
+panels: its scores, its 4 picks,
+
+83
+00:05:05,390 --> 00:05:09,445
+and the attention weights we
+just watched being computed.
+
+84
+00:05:09,445 --> 00:05:11,620
+Same row, same numbers.
+
+85
+00:05:12,370 --> 00:05:14,230
+Now the payoff.
+
+86
+00:05:14,230 --> 00:05:19,523
+This chart counts how many past
+tokens the main attention reads
+
+87
+00:05:19,523 --> 00:05:24,640
+for each new token, as the
+context grows to 131,072 tokens.
+
+88
+00:05:24,640 --> 00:05:28,875
+Full attention reads all of them, so its
+line climbs forever.
+
+89
+00:05:28,875 --> 00:05:32,600
+DSA's line stops at two thousand and forty
+eight.
+
+90
+00:05:33,350 --> 00:05:35,985
+Watch the two grow side by side.
+
+91
+00:05:35,985 --> 00:05:39,228
+Up to two thousand and
+forty eight tokens the
+
+92
+00:05:39,228 --> 00:05:42,920
+lines are identical: DSA
+simply reads everything.
+
+93
+00:05:42,920 --> 00:05:47,730
+Past that point, DSA goes flat while full
+attention keeps climbing.
+
+94
+00:05:47,730 --> 00:05:53,980
+At the full context, full attention reads
+64 times more tokens for every new token.
+
+95
+00:05:54,730 --> 00:05:56,540
+There is a catch.
+
+96
+00:05:56,540 --> 00:06:01,725
+The indexer still touches every past
+token, so its cost does keep growing.
+
+97
+00:06:01,725 --> 00:06:05,435
+But it is tiny, a few small heads in
+eight-bit math.
+
+98
+00:06:05,435 --> 00:06:10,335
+So the total cost per token stays nearly
+flat as the context grows.
+
+99
+00:06:11,085 --> 00:06:13,445
+The idea has spread quickly.
+
+100
+00:06:13,445 --> 00:06:18,357
+GLM 5 uses it with top two
+thousand and forty eight, and
+
+101
+00:06:18,357 --> 00:06:23,605
+reports a 128 thousand token
+context at half the GPU cost.
+
+102
+00:06:23,605 --> 00:06:30,005
+Kimi K3.1, Mistral Large 4 and LongCat 2.5
+have adopted it too.
+
+103
+00:06:30,755 --> 00:06:33,590
+As always, tests check the claims.
+
+104
+00:06:33,590 --> 00:06:37,250
+The indexer's scores are causal and never
+negative.
+
+105
+00:06:37,250 --> 00:06:40,760
+Top k never reads more than k keys per
+query.
+
+106
+00:06:40,760 --> 00:06:45,720
+When k is at least as long as the text, it
+is exactly full attention.
+
+107
+00:06:45,720 --> 00:06:49,529
+And when attention is peaked,
+a good indexer loses almost
+
+108
+00:06:49,529 --> 00:06:52,870
+nothing, far less than
+picking k tokens at random.
+
+109
+00:06:53,620 --> 00:06:55,305
+Part two.
+
+110
+00:06:55,305 --> 00:06:58,655
+Block sparse attention, from MiniMax M3.
+
+111
+00:06:59,405 --> 00:07:02,090
+DSA has a hidden problem.
+
+112
+00:07:02,090 --> 00:07:07,000
+Its picks are scattered single tokens: one
+here, another far away.
+
+113
+00:07:07,000 --> 00:07:10,885
+And GPUs fetch scattered bits of memory
+slowly.
+
+114
+00:07:10,885 --> 00:07:14,185
+They are fast at reading long, contiguous
+runs.
+
+115
+00:07:14,935 --> 00:07:17,120
+Think of a warehouse picker.
+
+116
+00:07:17,120 --> 00:07:20,805
+Eight items from eight different aisles
+means eight walks.
+
+117
+00:07:20,805 --> 00:07:23,532
+Two shelves of four
+neighbouring items means
+
+118
+00:07:23,532 --> 00:07:26,755
+two walks, even though both
+orders hold eight items.
+
+119
+00:07:27,505 --> 00:07:31,640
+So MiniMax M3 scores blocks instead of
+tokens.
+
+120
+00:07:31,640 --> 00:07:36,876
+It cuts the past into blocks of 128
+neighbouring tokens, scores each block by
+
+121
+00:07:36,876 --> 00:07:42,475
+its average key, and reads whole blocks,
+always including the query's own block.
+
+122
+00:07:42,475 --> 00:07:45,852
+According to the published
+results, M3 decodes
+
+123
+00:07:45,852 --> 00:07:49,450
+fifteen times faster than
+M2 at a million tokens.
+
+124
+00:07:50,200 --> 00:07:56,360
+Here is the difference in real code, on 32
+tokens with the same budget of 8 reads.
+
+125
+00:07:56,360 --> 00:07:59,395
+The top row is DSA-style top 8.
+
+126
+00:07:59,395 --> 00:08:05,820
+The last token reads single tokens spread
+all the way from token 3 to token 29.
+
+127
+00:08:06,570 --> 00:08:10,455
+The bottom row is block sparse, with 2
+blocks of 4.
+
+128
+00:08:10,455 --> 00:08:14,510
+The last token reads its
+own block, tokens 28 to
+
+129
+00:08:14,510 --> 00:08:18,640
+31, plus the best earlier
+block, tokens 0 to 3.
+
+130
+00:08:18,640 --> 00:08:22,515
+The same 8 tokens of reading, in two
+contiguous runs.
+
+131
+00:08:23,265 --> 00:08:26,207
+Now picture each
+contiguous run as one trip
+
+132
+00:08:26,207 --> 00:08:29,925
+to memory, and watch both
+rows fetch their 8 tokens.
+
+133
+00:08:29,925 --> 00:08:35,385
+The scattered picks need 5 trips, because
+only a few happen to sit side by side.
+
+134
+00:08:35,385 --> 00:08:37,545
+The blocks need just 2.
+
+135
+00:08:37,545 --> 00:08:40,370
+Same amount of reading, far fewer trips.
+
+136
+00:08:41,120 --> 00:08:44,905
+One warning, for both DSA and block
+sparse.
+
+137
+00:08:44,905 --> 00:08:47,315
+Neither of them shrinks the cache.
+
+138
+00:08:47,315 --> 00:08:52,050
+Every key is kept, because any of them
+could be picked by the next token.
+
+139
+00:08:52,050 --> 00:08:56,825
+They cut the reading, meaning compute and
+memory traffic, but not the storage.
+
+140
+00:08:57,575 --> 00:09:02,259
+The tests check that block sparse
+always selects whole contiguous blocks,
+
+141
+00:09:02,259 --> 00:09:06,750
+and that with every block selected, it
+becomes exactly full attention.
+
+142
+00:09:07,500 --> 00:09:09,185
+Part three.
+
+143
+00:09:09,185 --> 00:09:14,785
+DeepSeek V4, from April 2026, which
+shrinks the cache and the reading.
+
+144
+00:09:15,535 --> 00:09:19,970
+DeepSeek V4 combines nearly every idea in
+this series.
+
+145
+00:09:19,970 --> 00:09:23,585
+First, all heads share one
+key and value head, like
+
+146
+00:09:23,585 --> 00:09:26,580
+multi query attention from
+episode five.
+
+147
+00:09:26,580 --> 00:09:30,130
+That one head is four times wider than a
+normal head.
+
+148
+00:09:30,880 --> 00:09:34,865
+Second, compressed sparse attention, in
+half of the layers.
+
+149
+00:09:34,865 --> 00:09:39,773
+Every four tokens are squeezed into
+one learned summary entry, and an
+
+150
+00:09:39,773 --> 00:09:44,965
+indexer, like DSA's, reads the best
+one thousand and twenty four entries.
+
+151
+00:09:45,715 --> 00:09:49,575
+Third, heavily compressed attention, in
+the other half.
+
+152
+00:09:49,575 --> 00:09:55,560
+There, every 128 tokens become one entry,
+and all of the entries are read.
+
+153
+00:09:55,560 --> 00:09:58,935
+That is affordable, because there are so
+few of them.
+
+154
+00:09:59,685 --> 00:10:04,042
+Fourth, a sliding window of
+the last 128 exact tokens,
+
+155
+00:10:04,042 --> 00:10:07,835
+like episode seven, so
+nearby text stays sharp.
+
+156
+00:10:08,585 --> 00:10:13,724
+The result, as reported at a million
+tokens: twenty seven percent of
+
+157
+00:10:13,724 --> 00:10:18,485
+V3.2's compute per token, and just
+ten percent of its KV cache.
+
+158
+00:10:19,235 --> 00:10:21,670
+Here is how one read works.
+
+159
+00:10:21,670 --> 00:10:23,730
+Step one, compress.
+
+160
+00:10:23,730 --> 00:10:27,377
+Each complete group of r
+tokens becomes one entry: a
+
+161
+00:10:27,377 --> 00:10:31,465
+learned weighted average of
+its keys, and of its values.
+
+162
+00:10:31,465 --> 00:10:34,849
+A group is only used once
+all of its tokens are in
+
+163
+00:10:34,849 --> 00:10:38,165
+the past, so no summary
+ever peeks at the future.
+
+164
+00:10:38,915 --> 00:10:40,950
+Step two, select.
+
+165
+00:10:40,950 --> 00:10:44,910
+Score the summaries against the query, and
+keep the top k.
+
+166
+00:10:44,910 --> 00:10:48,410
+In the heavily compressed layers, simply
+keep them all.
+
+167
+00:10:49,160 --> 00:10:53,895
+Step three, add the window: append the
+last w exact tokens.
+
+168
+00:10:53,895 --> 00:10:57,451
+And step four: run one softmax
+over the summaries and the
+
+169
+00:10:57,451 --> 00:11:00,945
+window together, so they
+compete for the same attention.
+
+170
+00:11:01,695 --> 00:11:05,704
+Let us watch a small version
+with real code: 40 tokens,
+
+171
+00:11:05,704 --> 00:11:09,655
+groups of 4, the top 3
+summaries, and a window of 8.
+
+172
+00:11:09,655 --> 00:11:14,715
+First, compress: every 4 tokens become one
+summary, 10 in all.
+
+173
+00:11:14,715 --> 00:11:18,875
+Next, the query scores the summaries, and
+the best 3 light up.
+
+174
+00:11:18,875 --> 00:11:23,525
+Finally, the window adds the last 8
+tokens, exactly as they are.
+
+175
+00:11:24,275 --> 00:11:25,960
+Now count.
+
+176
+00:11:25,960 --> 00:11:32,020
+The query reads 3 summaries plus 8 exact
+tokens: 11 entries instead of 40.
+
+177
+00:11:32,020 --> 00:11:37,680
+And the cache stores 10 summaries plus the
+window: 18 entries instead of 40.
+
+178
+00:11:37,680 --> 00:11:40,255
+Both the reading and the storage shrank.
+
+179
+00:11:41,005 --> 00:11:44,140
+Here is the chapter's figure of the same
+read.
+
+180
+00:11:44,140 --> 00:11:46,475
+Grey cells are skipped tokens.
+
+181
+00:11:46,475 --> 00:11:49,523
+Purple cells sit inside
+the chosen summaries,
+
+182
+00:11:49,523 --> 00:11:52,300
+and the green cells are
+the exact window.
+
+183
+00:11:53,050 --> 00:11:55,560
+One detail is worth spotting.
+
+184
+00:11:55,560 --> 00:11:58,744
+The rightmost chosen
+summary covers the newest
+
+185
+00:11:58,744 --> 00:12:02,295
+4 tokens, which the window
+already holds exactly.
+
+186
+00:12:02,295 --> 00:12:08,245
+It still counts as one entry of its own,
+so the total stays 3 plus 8, which is 11.
+
+187
+00:12:08,995 --> 00:12:13,680
+So the tally reads 3 summaries plus 8
+tokens, 11 entries.
+
+188
+00:12:13,680 --> 00:12:18,605
+Compare that with DSA, which would still
+keep all 40 keys in its cache.
+
+189
+00:12:19,355 --> 00:12:21,665
+The tests pin this down too.
+
+190
+00:12:21,665 --> 00:12:25,369
+Compression turns r tokens
+into one entry, and with
+
+191
+00:12:25,369 --> 00:12:28,725
+an even mix, that entry is
+exactly the mean.
+
+192
+00:12:28,725 --> 00:12:33,635
+A V4-style read never goes beyond top k
+plus the window.
+
+193
+00:12:33,635 --> 00:12:36,395
+Summaries never peek at the future.
+
+194
+00:12:36,395 --> 00:12:40,320
+And with a ratio of one, it reduces to
+full attention.
+
+195
+00:12:41,070 --> 00:12:43,130
+Let us line the three up.
+
+196
+00:12:43,130 --> 00:12:48,440
+DSA and block sparse keep every token in
+the cache and cut the reading.
+
+197
+00:12:48,440 --> 00:12:52,110
+DeepSeek V4 cuts both: it
+compresses the cache into
+
+198
+00:12:52,110 --> 00:12:56,140
+summaries, then reads only a
+few of them, plus a window.
+
+199
+00:12:56,890 --> 00:12:58,725
+Let us recap.
+
+200
+00:12:58,725 --> 00:13:03,635
+Sparse attention keeps every token, but
+reads only the few that matter.
+
+201
+00:13:03,635 --> 00:13:08,108
+DSA's lightning indexer skims
+every past token cheaply, and the
+
+202
+00:13:08,108 --> 00:13:13,095
+real attention reads only the top
+k, so its cost stops growing at k.
+
+203
+00:13:13,095 --> 00:13:18,755
+Block sparse reads whole contiguous
+blocks, because GPUs fetch long runs fast.
+
+204
+00:13:18,755 --> 00:13:20,940
+Neither shrinks the cache.
+
+205
+00:13:20,940 --> 00:13:24,733
+DeepSeek V4 does: it compresses
+groups of tokens into
+
+206
+00:13:24,733 --> 00:13:28,740
+summaries, and reads a few of
+them plus an exact window.
+
+207
+00:13:29,490 --> 00:13:32,775
+Every trick so far has been about
+attention.
+
+208
+00:13:32,775 --> 00:13:37,871
+In the next episode we turn to the other
+half of the block, the MLP, and meet
+
+209
+00:13:37,871 --> 00:13:43,060
+Mixture of Experts, where each token
+uses only a few of the model's weights.
+
+210
+00:13:43,060 --> 00:13:44,610
+See you there.

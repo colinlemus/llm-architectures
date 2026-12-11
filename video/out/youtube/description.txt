@@ -1,0 +1,39 @@
+Every big idea inside modern large language models, built up from a single dot product to the frontier, in one 3.5-hour course. No hand-waving: every matrix, number and chart on screen is computed by real code.
+
+We start with what a model actually does with your text, build the GPT-2 block piece by piece, then follow every swap that turned it into today's models: RoPE, RMSNorm, SwiGLU, FlashAttention, grouped-query attention, Multi-head Latent Attention, sliding windows and attention sinks, linear attention and Mamba, sparse attention, Mixture of Experts, hyper-connections, multi-token prediction and diffusion LLMs. At the end you can read the config file of a model like DeepSeek, Kimi, Qwen or Gemma and know what every line means and why it is there.
+
+Each episode works through real numbers step by step, with animations of the hard parts (attention filling in cell by cell, the online softmax, experts being routed). The running example: how many long conversations fit on one GPU, and how each idea changes that answer.
+
+CHAPTERS
+0:00:00 Start here: how this course works
+0:09:51 Ep 0 · Foundations: vectors, dot products, softmax
+0:20:50 Ep 1 · The GPT-2 block, step by step
+0:36:37 Ep 2 · The three budgets: memory, compute, KV cache
+0:50:25 Ep 3 · Better parts: RoPE, RMSNorm, SwiGLU
+1:06:08 Ep 4 · Attention's two costs & FlashAttention
+1:19:13 Ep 5 · MHA vs MQA vs GQA
+1:29:33 Ep 6 · Multi-head Latent Attention (MLA)
+1:41:36 Ep 7 · Sliding windows & attention sinks
+1:56:14 Ep 8 · Linear attention, DeltaNet, Mamba, hybrids
+2:11:38 Ep 9 · Sparse attention (DSA, block sparse)
+2:25:24 Ep 10 · Mixture of Experts
+2:37:06 Ep 11 · Better experts: shared, fine-grained, balanced
+2:51:35 Ep 12 · Rewiring the residual stream (mHC)
+3:05:19 Ep 13 · Engram, multi-token prediction, diffusion
+3:20:04 Ep 14 · Today's frontier models, swap by swap
+
+WHO IT'S FOR
+Developers, students and engineers who use LLMs and want to understand how they work inside. You need high-school algebra and some patience. No machine-learning background is assumed: Episode 0 builds the foundations.
+
+RESOURCES
+📄 80-page illustrated guide (PDF): <ADD LINK>
+💻 Code: every method in plain NumPy, with tests that prove each claim: <ADD LINK>
+
+CREDIT
+This course is based on Zachary Huang's video "Give Me 2 Hours, I'll Make LLM Architectures Click Forever": https://www.youtube.com/watch?v=CRHeytFA65g. Go watch it.
+
+Narration uses a synthetic voice (Kokoro TTS). Captions are built into the video.
+
+Facts about the newest models (Episode 14) are as publicly reported at the time of recording. Check each model card before relying on them.
+
+#LLM #MachineLearning #Transformers

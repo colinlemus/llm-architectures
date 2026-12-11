@@ -1,0 +1,1007 @@
+1
+00:00:00,250 --> 00:00:05,410
+Welcome to the final episode of LLM
+Architectures, Step by Step.
+
+2
+00:00:05,410 --> 00:00:09,720
+This is episode fourteen: the frontier,
+swap by swap.
+
+3
+00:00:09,720 --> 00:00:13,716
+For thirteen episodes we took
+GPT-2's block apart, one part
+
+4
+00:00:13,716 --> 00:00:17,805
+at a time, and learned the
+swaps people make to each part.
+
+5
+00:00:17,805 --> 00:00:21,200
+Now we put the pieces back
+together, and read today's
+
+6
+00:00:21,200 --> 00:00:23,955
+newest open models with
+everything we know.
+
+7
+00:00:24,705 --> 00:00:26,565
+Here is the plan.
+
+8
+00:00:26,565 --> 00:00:30,950
+First, who uses what: one big grid of
+models and swaps.
+
+9
+00:00:30,950 --> 00:00:36,435
+Second, a few highlights, with real
+numbers for the KV cache and for compute.
+
+10
+00:00:36,435 --> 00:00:41,120
+Third, how to read a model's config file,
+so you can do this on your own.
+
+11
+00:00:41,120 --> 00:00:45,945
+Fourth, where the field is converging, and
+last, a wrap-up of the whole course.
+
+12
+00:00:46,695 --> 00:00:50,580
+Before we start, three ideas from earlier
+episodes.
+
+13
+00:00:50,580 --> 00:00:54,964
+From episode one: GPT-2's
+block is attention followed by
+
+14
+00:00:54,964 --> 00:00:59,665
+an MLP, and each one adds its
+edit to the residual stream.
+
+15
+00:00:59,665 --> 00:01:03,215
+From episode two: every
+model spends three budgets,
+
+16
+00:01:03,215 --> 00:01:06,925
+weight memory, compute per
+token, and the KV cache.
+
+17
+00:01:06,925 --> 00:01:10,652
+And from episodes three to
+thirteen: each swap replaces
+
+18
+00:01:10,652 --> 00:01:14,175
+one part of that block, to
+spend less of one budget.
+
+19
+00:01:14,925 --> 00:01:18,560
+The big lesson of this chapter fits in one
+sentence.
+
+20
+00:01:18,560 --> 00:01:21,932
+Every one of today's open
+models is still GPT-2's
+
+21
+00:01:21,932 --> 00:01:25,670
+block, with some of this
+course's swaps switched on.
+
+22
+00:01:25,670 --> 00:01:29,995
+Each lab simply chooses which budget it
+wants to spend less on.
+
+23
+00:01:30,745 --> 00:01:32,355
+Part one.
+
+24
+00:01:32,355 --> 00:01:34,130
+Who uses what.
+
+25
+00:01:34,880 --> 00:01:37,715
+Here is the whole picture in one grid.
+
+26
+00:01:37,715 --> 00:01:42,325
+Each row is a model, and each column is
+one swap from this course.
+
+27
+00:01:42,325 --> 00:01:45,435
+A dot means the model uses that swap.
+
+28
+00:01:45,435 --> 00:01:49,321
+These are the published claims
+as the guide records them, so
+
+29
+00:01:49,321 --> 00:01:52,560
+check each model card before
+you rely on a detail.
+
+30
+00:01:53,310 --> 00:01:56,180
+The colour of a dot says
+which part of the block
+
+31
+00:01:56,180 --> 00:01:59,270
+the swap touches, and so
+which budget it targets.
+
+32
+00:01:59,270 --> 00:02:02,255
+Grey is the basics from episode three.
+
+33
+00:02:02,255 --> 00:02:05,061
+Green shrinks the KV
+cache, brown fixes
+
+34
+00:02:05,061 --> 00:02:08,315
+attention, and purple
+cuts attention reads.
+
+35
+00:02:08,315 --> 00:02:11,214
+Red is experts, blue
+rewires the stream and
+
+36
+00:02:11,214 --> 00:02:14,315
+the lookup, and dark
+green changes the output.
+
+37
+00:02:15,065 --> 00:02:17,829
+Now let us fill it in,
+one model at a time,
+
+38
+00:02:17,829 --> 00:02:21,075
+with the columns grouped
+by the budget they cut.
+
+39
+00:02:21,075 --> 00:02:26,785
+GPT-2, from 2019, has no swaps at all: it
+is our starting point.
+
+40
+00:02:26,785 --> 00:02:31,645
+Llama 3.1 8B adds the basics and grouped
+query attention.
+
+41
+00:02:31,645 --> 00:02:33,880
+Mixtral adds experts.
+
+42
+00:02:33,880 --> 00:02:39,406
+DeepSeek V3 brings latent attention,
+a shared expert, bias balancing and
+
+43
+00:02:39,406 --> 00:02:43,780
+multi token prediction, and DeepSeek
+V4 stacks even more.
+
+44
+00:02:44,530 --> 00:02:51,065
+DeepSeek V4.1 Flash records just one
+stated fact: an Engram memory.
+
+45
+00:02:51,065 --> 00:02:54,273
+Kimi K3 mixes latent
+attention with linear
+
+46
+00:02:54,273 --> 00:02:58,100
+layers, gated attention
+and attention residuals.
+
+47
+00:02:58,100 --> 00:03:04,810
+MiniMax, Qwen, GLM, Mistral and GPT-OSS
+each pick their own mix.
+
+48
+00:03:04,810 --> 00:03:08,820
+Gemma 4 has no red dot at all, because it
+is dense.
+
+49
+00:03:08,820 --> 00:03:14,295
+And LongCat brings zero experts, while
+StepFun predicts extra tokens ahead.
+
+50
+00:03:15,045 --> 00:03:17,630
+Now read the grid down its columns.
+
+51
+00:03:17,630 --> 00:03:21,831
+The grey columns are filled
+almost everywhere: RoPE,
+
+52
+00:03:21,831 --> 00:03:26,515
+RMSNorm and SwiGLU appear
+together in 14 of the 16 rows.
+
+53
+00:03:26,515 --> 00:03:33,575
+The only gaps are GPT-2 itself, and the
+V4.1 row, which records a single fact.
+
+54
+00:03:33,575 --> 00:03:37,650
+These are the near universal basics after
+GPT-2.
+
+55
+00:03:38,400 --> 00:03:44,235
+The red experts columns are just as busy:
+12 of the 16 rows use experts.
+
+56
+00:03:44,235 --> 00:03:48,787
+The exceptions are GPT-2 and
+Llama from the older days,
+
+57
+00:03:48,787 --> 00:03:52,920
+Gemma 4, which is dense, and
+the V4.1 row again.
+
+58
+00:03:52,920 --> 00:03:56,945
+Experts are how almost every lab cuts
+compute per token.
+
+59
+00:03:57,695 --> 00:03:59,705
+Now the green dots.
+
+60
+00:03:59,705 --> 00:04:05,418
+11 of the 16 rows shrink the KV cache
+somehow, but they do it in different ways:
+
+61
+00:04:05,418 --> 00:04:11,290
+grouped heads, one shared head, latents,
+windows, linear layers, or compression.
+
+62
+00:04:11,290 --> 00:04:14,015
+Same budget, six different answers.
+
+63
+00:04:14,765 --> 00:04:17,475
+None of this grid is typed by hand.
+
+64
+00:04:17,475 --> 00:04:21,360
+It is drawn from the frontier module in
+the project's code.
+
+65
+00:04:21,360 --> 00:04:25,110
+The tests check that every swap
+name in it is one the course
+
+66
+00:04:25,110 --> 00:04:28,672
+knows, that there is one row
+per model, and that no model
+
+67
+00:04:28,672 --> 00:04:31,860
+claims more active parameters
+than it has in total.
+
+68
+00:04:32,610 --> 00:04:34,295
+Part two.
+
+69
+00:04:34,295 --> 00:04:36,520
+Highlights, with real numbers.
+
+70
+00:04:37,270 --> 00:04:41,030
+DeepSeek V4 Pro stacks nearly every swap.
+
+71
+00:04:41,030 --> 00:04:45,389
+It has four residual lanes, from
+episode twelve, and compressed
+
+72
+00:04:45,389 --> 00:04:50,115
+sparse attention beside a sliding
+window, with one shared KV head.
+
+73
+00:04:50,115 --> 00:04:54,275
+Each token picks 6 of its 384 experts.
+
+74
+00:04:54,275 --> 00:05:00,425
+So of 1.6 trillion parameters, only 49
+billion work on any one token.
+
+75
+00:05:01,175 --> 00:05:05,185
+DeepSeek V4 Flash is the KV cache
+champion.
+
+76
+00:05:05,185 --> 00:05:10,120
+It stores about 3,500 bytes of KV cache
+per token.
+
+77
+00:05:10,120 --> 00:05:13,867
+To see how small that
+is, we need a yardstick:
+
+78
+00:05:13,867 --> 00:05:17,370
+Sam's model from episode
+two, Llama 3.1 8B.
+
+79
+00:05:18,120 --> 00:05:22,764
+Two, for keys and values,
+times 32 layers, times 8 KV
+
+80
+00:05:22,764 --> 00:05:27,655
+heads, times 128 numbers per
+head, times 2 bytes each.
+
+81
+00:05:27,655 --> 00:05:32,640
+That is 131,072 bytes for every token.
+
+82
+00:05:32,640 --> 00:05:37,036
+Multiply by a full
+conversation of 131,072
+
+83
+00:05:37,036 --> 00:05:42,165
+tokens, and Llama needs
+17.18 gigabytes of cache.
+
+84
+00:05:42,915 --> 00:05:44,675
+Now Flash.
+
+85
+00:05:44,675 --> 00:05:54,260
+3,500 bytes per token, times the same
+131,072 tokens, is just 0.46 gigabytes.
+
+86
+00:05:54,260 --> 00:05:59,745
+That is about 37 times smaller than
+Llama's cache, for a far bigger model.
+
+87
+00:05:59,745 --> 00:06:02,595
+The KV budget has almost disappeared.
+
+88
+00:06:03,345 --> 00:06:05,280
+But there is a catch.
+
+89
+00:06:05,280 --> 00:06:08,840
+Flash has 284 billion
+parameters, and they
+
+90
+00:06:08,840 --> 00:06:12,815
+need more than one GPU
+just to sit in memory.
+
+91
+00:06:12,815 --> 00:06:16,239
+So for Sam, with one 80
+gigabyte GPU, the next
+
+92
+00:06:16,239 --> 00:06:19,675
+step is a bigger server,
+not a bigger cache.
+
+93
+00:06:19,675 --> 00:06:23,200
+Cutting one budget does not make the
+others go away.
+
+94
+00:06:23,950 --> 00:06:28,010
+MiniMax shows that these choices are not
+one way streets.
+
+95
+00:06:28,010 --> 00:06:31,995
+Its M1 model was a linear attention
+hybrid.
+
+96
+00:06:31,995 --> 00:06:37,520
+M2 went back to full attention, and M3
+made that full attention block sparse.
+
+97
+00:06:38,270 --> 00:06:43,091
+Kimi K3 is the biggest model
+in the grid: 2.8 trillion
+
+98
+00:06:43,091 --> 00:06:48,430
+parameters, with 896 experts
+and 16 picked for each token.
+
+99
+00:06:48,430 --> 00:06:55,205
+Only 104 billion parameters are active,
+which is about one weight in 27 per token.
+
+100
+00:06:55,955 --> 00:06:58,565
+And Gemma 4 is the dense one.
+
+101
+00:06:58,565 --> 00:07:02,825
+Every token pays for all 31 billion of its
+weights.
+
+102
+00:07:02,825 --> 00:07:06,434
+It still trims its KV cache
+with sliding windows, but
+
+103
+00:07:06,434 --> 00:07:09,225
+it spends compute on every
+single weight.
+
+104
+00:07:09,975 --> 00:07:13,035
+The right panel shows the
+compute budget side by
+
+105
+00:07:13,035 --> 00:07:16,510
+side: the share of weights
+each token actually uses.
+
+106
+00:07:16,510 --> 00:07:18,970
+Gemma 4 uses all of them.
+
+107
+00:07:18,970 --> 00:07:21,830
+Mixtral uses about 28 percent.
+
+108
+00:07:21,830 --> 00:07:30,180
+DeepSeek V3 uses 5.5 percent, V4 Pro 3.1,
+and Kimi K3 3.7 percent.
+
+109
+00:07:30,930 --> 00:07:33,565
+So the two panels tell one story.
+
+110
+00:07:33,565 --> 00:07:38,300
+On the left, the KV budget shrinks by a
+factor of about 37.
+
+111
+00:07:38,300 --> 00:07:42,460
+On the right, the compute budget shrinks
+to a few percent of the weights.
+
+112
+00:07:42,460 --> 00:07:45,610
+Both cuts come from swaps we built in this
+course.
+
+113
+00:07:46,360 --> 00:07:48,870
+The tests pin these numbers down.
+
+114
+00:07:48,870 --> 00:07:55,305
+One checks that Flash's cache stays under
+half a gigabyte, while Llama's is 17.18.
+
+115
+00:07:55,305 --> 00:08:00,465
+Another checks that Kimi K3 uses about one
+weight in 27.
+
+116
+00:08:00,465 --> 00:08:05,490
+And a third checks that Gemma 4 is the
+only dense model among the new ones.
+
+117
+00:08:06,240 --> 00:08:07,925
+Part three.
+
+118
+00:08:07,925 --> 00:08:10,350
+Reading a model's config file.
+
+119
+00:08:11,100 --> 00:08:13,710
+Here is a skill you can use tomorrow.
+
+120
+00:08:13,710 --> 00:08:19,570
+Open any model's config.json, and the
+swaps are named right there, as fields.
+
+121
+00:08:19,570 --> 00:08:23,905
+This screen gathers the fields the guide
+names into one file.
+
+122
+00:08:23,905 --> 00:08:29,305
+It is not one real model's config: the
+values are examples taken from the guide.
+
+123
+00:08:30,055 --> 00:08:31,815
+Start at the top.
+
+124
+00:08:31,815 --> 00:08:36,274
+The field num_key_value_heads is
+grouped query attention, from
+
+125
+00:08:36,274 --> 00:08:40,750
+episode five: fewer key and
+value heads, a smaller KV cache.
+
+126
+00:08:40,750 --> 00:08:45,696
+Next, kv_lora_rank, here 512,
+is the latent size of MLA,
+
+127
+00:08:45,696 --> 00:08:50,360
+from episode six, and it also
+shrinks the KV cache.
+
+128
+00:08:50,360 --> 00:08:54,171
+Then sliding_window, from
+episode seven, caps how far back
+
+129
+00:08:54,171 --> 00:08:58,310
+attention looks, which cuts both
+the cache and attention FLOPs.
+
+130
+00:08:59,060 --> 00:09:02,555
+A list of linear attention
+layers, or of layer types,
+
+131
+00:09:02,555 --> 00:09:06,145
+tells you the model is a
+hybrid, from episode eight.
+
+132
+00:09:06,145 --> 00:09:10,680
+Those layers keep a fixed size memory
+instead of a growing cache.
+
+133
+00:09:10,680 --> 00:09:16,979
+Then index_topk, here 2048, is DeepSeek
+sparse attention, from episode nine:
+
+134
+00:09:16,979 --> 00:09:22,780
+each token reads only 2048 earlier
+tokens, which cuts attention FLOPs.
+
+135
+00:09:23,530 --> 00:09:29,025
+The fields n_routed_experts, here
+896, and num_experts_per_tok are
+
+136
+00:09:29,025 --> 00:09:33,265
+Mixture of Experts, from episodes
+ten and eleven.
+
+137
+00:09:33,265 --> 00:09:37,532
+They set the trade between compute
+and weight memory: every expert
+
+138
+00:09:37,532 --> 00:09:41,700
+must be stored, but each token
+pays only for the few it picks.
+
+139
+00:09:41,700 --> 00:09:46,185
+Finally, num_nextn_predict_layers
+is multi token prediction, from
+
+140
+00:09:46,185 --> 00:09:50,325
+episode thirteen, which cuts the
+number of passes per reply.
+
+141
+00:09:51,075 --> 00:09:54,185
+Here is the same map as the guide's table.
+
+142
+00:09:54,185 --> 00:09:58,136
+Seven rows, and between them they
+tell you which swaps a model
+
+143
+00:09:58,136 --> 00:10:02,120
+uses, and which budget its
+designers chose to spend less on.
+
+144
+00:10:02,120 --> 00:10:05,945
+Next time a new model comes out, start
+with its config.
+
+145
+00:10:06,695 --> 00:10:08,355
+Part four.
+
+146
+00:10:08,355 --> 00:10:10,205
+Where it is converging.
+
+147
+00:10:10,955 --> 00:10:14,265
+Look across the grid and four trends stand
+out.
+
+148
+00:10:14,265 --> 00:10:17,050
+First, experts nearly everywhere.
+
+149
+00:10:17,050 --> 00:10:21,240
+And not the plain experts of
+Mixtral, but fine grained ones,
+
+150
+00:10:21,240 --> 00:10:25,500
+with a shared expert and bias
+balancing, from episode eleven.
+
+151
+00:10:26,250 --> 00:10:29,866
+Second, a compressed or
+partial KV cache: latents,
+
+152
+00:10:29,866 --> 00:10:33,135
+one shared head, windows,
+or linear layers.
+
+153
+00:10:33,135 --> 00:10:37,760
+Most rows in the grid, 11 of 16, use at
+least one of these.
+
+154
+00:10:38,510 --> 00:10:44,020
+Third, a mix of attention types across
+layers, rather than one kind repeated.
+
+155
+00:10:44,020 --> 00:10:47,435
+For example, some full
+attention layers mixed with
+
+156
+00:10:47,435 --> 00:10:50,645
+windowed or linear ones,
+chosen layer by layer.
+
+157
+00:10:51,395 --> 00:10:56,130
+Fourth, the last GPT-2 leftovers are being
+rewired too.
+
+158
+00:10:56,130 --> 00:11:01,161
+The residual stream, the lookup at the
+entrance and the output at the exit stayed
+
+159
+00:11:01,161 --> 00:11:06,130
+untouched for years, and episodes twelve
+and thirteen showed their replacements.
+
+160
+00:11:06,880 --> 00:11:10,265
+Now the summary table, one budget at a
+time.
+
+161
+00:11:10,265 --> 00:11:14,075
+Weight memory grows with the total
+parameter count.
+
+162
+00:11:14,075 --> 00:11:17,939
+Almost nothing in this course
+cuts it: experts actually make it
+
+163
+00:11:17,939 --> 00:11:21,925
+worse, and Engram only moves some
+of it out to the host's memory.
+
+164
+00:11:22,675 --> 00:11:26,310
+Compute per token grows with
+the active parameters, plus
+
+165
+00:11:26,310 --> 00:11:30,235
+attention, which grows with
+how far back each token looks.
+
+166
+00:11:30,235 --> 00:11:34,503
+This budget has the most cuts:
+experts, zero experts, DeepSeek
+
+167
+00:11:34,503 --> 00:11:39,185
+sparse attention, block sparse
+attention, linear layers and windows.
+
+168
+00:11:39,935 --> 00:11:43,344
+The KV cache grows with
+the layers, the KV heads
+
+169
+00:11:43,344 --> 00:11:46,345
+and the head size, for
+every token kept.
+
+170
+00:11:46,345 --> 00:11:49,283
+Grouped and shared
+heads, latents, windows,
+
+171
+00:11:49,283 --> 00:11:52,495
+linear hybrids and V4's
+compression all cut it.
+
+172
+00:11:53,245 --> 00:11:57,930
+And passes per reply: plain decoding
+writes one token per pass.
+
+173
+00:11:57,930 --> 00:12:02,405
+Multi token prediction and diffusion are
+the two swaps that cut it.
+
+174
+00:12:03,155 --> 00:12:05,640
+Let us recap this episode.
+
+175
+00:12:05,640 --> 00:12:12,075
+The swap matrix shows every frontier model
+as GPT-2's block plus a set of swaps.
+
+176
+00:12:12,075 --> 00:12:17,950
+DeepSeek V4 Flash cuts a full
+conversation's KV cache to 0.46
+
+177
+00:12:17,950 --> 00:12:23,985
+gigabytes, and Kimi K3 uses about
+one weight in 27 per token.
+
+178
+00:12:23,985 --> 00:12:27,170
+A config file names the swaps directly.
+
+179
+00:12:27,170 --> 00:12:31,184
+And the field is converging on
+experts, small KV caches,
+
+180
+00:12:31,184 --> 00:12:35,270
+mixed attention, and a rewired
+stream, lookup and output.
+
+181
+00:12:36,020 --> 00:12:38,605
+Now the whole course, on one block.
+
+182
+00:12:38,605 --> 00:12:43,048
+Episode one built GPT-2's
+block: a lookup, attention and
+
+183
+00:12:43,048 --> 00:12:47,890
+an MLP, joined by the residual
+stream, then an output head.
+
+184
+00:12:47,890 --> 00:12:50,800
+Episode two named the three budgets.
+
+185
+00:12:50,800 --> 00:12:55,360
+Episode three swapped in RoPE, RMSNorm and
+SwiGLU.
+
+186
+00:12:55,360 --> 00:12:58,712
+Episodes four and five made
+attention cheaper, with
+
+187
+00:12:58,712 --> 00:13:01,735
+FlashAttention and shared
+key and value heads.
+
+188
+00:13:02,485 --> 00:13:06,620
+Episode six compressed keys and values
+into a latent.
+
+189
+00:13:06,620 --> 00:13:09,905
+Episode seven added windows and sinks.
+
+190
+00:13:09,905 --> 00:13:15,015
+Episode eight replaced some attention
+layers with a fixed size linear memory.
+
+191
+00:13:15,015 --> 00:13:19,890
+And episode nine taught attention to read
+only the tokens that matter.
+
+192
+00:13:20,640 --> 00:13:25,153
+Then the MLP: episode ten split
+it into experts, and episode
+
+193
+00:13:25,153 --> 00:13:29,300
+eleven made those experts
+finer, shared and balanced.
+
+194
+00:13:29,300 --> 00:13:33,260
+Episode twelve rewired the residual stream
+itself.
+
+195
+00:13:33,260 --> 00:13:37,390
+And episode thirteen gave the
+block a new lookup with Engram,
+
+196
+00:13:37,390 --> 00:13:41,385
+and a new output with multi
+token prediction and diffusion.
+
+197
+00:13:42,135 --> 00:13:45,445
+So here is the one idea, one last time.
+
+198
+00:13:45,445 --> 00:13:48,233
+Every model is still
+GPT-2's block, with
+
+199
+00:13:48,233 --> 00:13:51,530
+parts swapped to spend
+less of three budgets.
+
+200
+00:13:51,530 --> 00:13:54,740
+When you meet a new method, ask two
+questions.
+
+201
+00:13:54,740 --> 00:13:56,900
+Which part did they swap?
+
+202
+00:13:56,900 --> 00:13:59,000
+And which budget did it shrink?
+
+203
+00:13:59,750 --> 00:14:04,485
+To keep learning, open the guide's PDF and
+the code behind it.
+
+204
+00:14:04,485 --> 00:14:09,205
+Every number in this course is computed
+by the functions in the source folder,
+
+205
+00:14:09,205 --> 00:14:13,420
+and every claim is checked by a test
+you can read and run yourself.
+
+206
+00:14:13,420 --> 00:14:17,570
+Change a config, rerun the tests, and
+watch which budget moves.
+
+207
+00:14:18,320 --> 00:14:20,580
+That is the end of the course.
+
+208
+00:14:20,580 --> 00:14:25,340
+Thank you so much for watching, and for
+building it up step by step with me.
+
+209
+00:14:25,340 --> 00:14:28,975
+The guide and its tests are yours to keep
+exploring.
+
+210
+00:14:28,975 --> 00:14:30,850
+See you at the frontier.

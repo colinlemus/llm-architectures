@@ -1,0 +1,12 @@
+# generated video work files (frames, audio, TTS cache): ~12 GB, rebuilt by video/make_episode.py
+video/build/
+# rendered videos are too large for git (full course 428 MB); publish them as release assets or on YouTube
+video/out/*.mp4
+# local working notes and caches
+.agent/
+__pycache__/
+*.pyc
+.pytest_cache/
+.DS_Store
+.venv/
+.claude/settings.local.json

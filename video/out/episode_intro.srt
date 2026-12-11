@@ -1,0 +1,702 @@
+1
+00:00:00,250 --> 00:00:04,160
+Welcome to LLM Architectures, Step by
+Step.
+
+2
+00:00:04,160 --> 00:00:07,556
+This is the start here
+episode: what the course is,
+
+3
+00:00:07,556 --> 00:00:11,445
+how it is organised, and the
+one idea behind everything.
+
+4
+00:00:11,445 --> 00:00:14,637
+Every number you will see
+is computed by a small
+
+5
+00:00:14,637 --> 00:00:18,095
+NumPy project, and every
+claim is checked by a test.
+
+6
+00:00:18,845 --> 00:00:20,705
+Here is the plan.
+
+7
+00:00:20,705 --> 00:00:25,390
+The one idea, how every episode is built,
+and the running example.
+
+8
+00:00:25,390 --> 00:00:30,040
+Then the map of the GPT block, and finally
+the notation and the code.
+
+9
+00:00:30,790 --> 00:00:32,900
+Here is the one idea.
+
+10
+00:00:32,900 --> 00:00:37,032
+Almost every large language
+model released since 2019 is
+
+11
+00:00:37,032 --> 00:00:41,606
+still GPT-2's block: attention,
+then an MLP, stacked dozens of
+
+12
+00:00:41,606 --> 00:00:45,160
+times, with a residual stream
+running through.
+
+13
+00:00:45,160 --> 00:00:48,510
+The labs kept that block, and swapped
+pieces of it.
+
+14
+00:00:49,260 --> 00:00:51,220
+Why swap anything?
+
+15
+00:00:51,220 --> 00:00:54,005
+To spend less of one of three budgets.
+
+16
+00:00:54,005 --> 00:00:57,515
+Weight memory, the bytes that hold the
+parameters.
+
+17
+00:00:57,515 --> 00:01:01,625
+Compute per token, the arithmetic every
+token costs.
+
+18
+00:01:01,625 --> 00:01:06,675
+And the KV cache, memory that grows with
+every token of the conversation.
+
+19
+00:01:07,425 --> 00:01:11,360
+So for every method in this course, we ask
+two questions.
+
+20
+00:01:11,360 --> 00:01:13,520
+Which part did they swap?
+
+21
+00:01:13,520 --> 00:01:15,620
+And which budget did it shrink?
+
+22
+00:01:16,370 --> 00:01:18,330
+Let us try it once.
+
+23
+00:01:18,330 --> 00:01:23,015
+In episode five, groups of attention heads
+share keys and values.
+
+24
+00:01:23,015 --> 00:01:25,400
+Part swapped: attention.
+
+25
+00:01:25,400 --> 00:01:30,750
+Budget shrunk: the KV cache, because fewer
+keys and values are stored per token.
+
+26
+00:01:31,500 --> 00:01:33,135
+One more.
+
+27
+00:01:33,135 --> 00:01:37,102
+Mixture of Experts replaces
+the single MLP with many
+
+28
+00:01:37,102 --> 00:01:40,695
+smaller ones, and each
+token uses only a few.
+
+29
+00:01:40,695 --> 00:01:43,155
+Part swapped: the MLP.
+
+30
+00:01:43,155 --> 00:01:45,730
+Budget shrunk: compute per token.
+
+31
+00:01:46,480 --> 00:01:48,090
+Part one.
+
+32
+00:01:48,090 --> 00:01:50,525
+How every episode is built.
+
+33
+00:01:50,525 --> 00:01:53,250
+Each one follows the same five steps.
+
+34
+00:01:54,000 --> 00:01:59,335
+First, the problem: what goes wrong, or
+costs too much, with the part we have now.
+
+35
+00:01:59,335 --> 00:02:03,135
+A fix only makes sense once you feel the
+pain it removes.
+
+36
+00:02:03,885 --> 00:02:07,870
+Second, the idea: the fix in one or two
+sentences.
+
+37
+00:02:07,870 --> 00:02:11,470
+It usually comes with an everyday picture
+to hang it on.
+
+38
+00:02:12,220 --> 00:02:15,880
+Third, the heart of each episode: step by
+step.
+
+39
+00:02:15,880 --> 00:02:18,680
+Small steps, each with
+a picture drawn from
+
+40
+00:02:18,680 --> 00:02:21,480
+real arrays computed
+by the project's code.
+
+41
+00:02:22,230 --> 00:02:26,715
+Fourth, the numbers: what the fix saves on
+real model sizes.
+
+42
+00:02:26,715 --> 00:02:28,848
+Very often, we count
+it in Sam's
+
+43
+00:02:28,848 --> 00:02:31,715
+conversations, which
+you are about to meet.
+
+44
+00:02:32,465 --> 00:02:34,475
+And fifth, the proof.
+
+45
+00:02:34,475 --> 00:02:37,035
+Every claim is checked by a test.
+
+46
+00:02:37,035 --> 00:02:41,135
+Run the tests yourself, then change
+something and watch them fail.
+
+47
+00:02:41,885 --> 00:02:43,570
+Part two.
+
+48
+00:02:43,570 --> 00:02:46,345
+The running example: Sam's chatbot.
+
+49
+00:02:47,095 --> 00:02:49,880
+This course follows one engineer, Sam.
+
+50
+00:02:49,880 --> 00:02:55,166
+Sam serves Llama 3.1 8B, a
+model with about 8.03 billion
+
+51
+00:02:55,166 --> 00:03:00,140
+parameters, on one GPU with
+80 gigabytes of memory.
+
+52
+00:03:00,140 --> 00:03:06,815
+And Sam wants long conversations, up to
+131,072 tokens each.
+
+53
+00:03:07,565 --> 00:03:09,900
+First, the weights must fit.
+
+54
+00:03:09,900 --> 00:03:15,785
+Every parameter is stored in two bytes, so
+the weights take about 16.1 gigabytes.
+
+55
+00:03:15,785 --> 00:03:19,435
+That leaves about 63.9 gigabytes free.
+
+56
+00:03:20,185 --> 00:03:22,420
+Second, the KV cache.
+
+57
+00:03:22,420 --> 00:03:25,179
+Every layer keeps a
+key and a value for
+
+58
+00:03:25,179 --> 00:03:28,380
+every token, so later
+tokens can look back.
+
+59
+00:03:28,380 --> 00:03:33,858
+For Sam's model: 2, for keys and
+values, times 32 layers, times 8
+
+60
+00:03:33,858 --> 00:03:38,990
+key value heads, times 128
+numbers per head, times 2 bytes.
+
+61
+00:03:38,990 --> 00:03:42,690
+That is 128 kibibytes for every token.
+
+62
+00:03:43,440 --> 00:03:46,800
+Now multiply by one long conversation.
+
+63
+00:03:46,800 --> 00:03:52,099
+128 kibibytes times
+131,072 tokens is about
+
+64
+00:03:52,099 --> 00:03:57,275
+17.2 gigabytes, for a
+single conversation.
+
+65
+00:03:58,025 --> 00:04:00,785
+So how many long conversations fit?
+
+66
+00:04:00,785 --> 00:04:02,945
+Watch the memory fill.
+
+67
+00:04:02,945 --> 00:04:05,055
+The weights go in first.
+
+68
+00:04:05,055 --> 00:04:10,708
+Then conversations drop in, 17.2
+gigabytes each, until a fourth
+
+69
+00:04:10,708 --> 00:04:15,265
+would need 17.2 gigabytes and
+only 12.4 are left.
+
+70
+00:04:15,265 --> 00:04:17,115
+The answer is 3.
+
+71
+00:04:17,865 --> 00:04:21,575
+Sam's three problems are exactly the three
+budgets.
+
+72
+00:04:21,575 --> 00:04:23,560
+The weights must fit.
+
+73
+00:04:23,560 --> 00:04:26,020
+Every token costs compute.
+
+74
+00:04:26,020 --> 00:04:31,330
+And each long conversation's KV cache
+costs 17.2 gigabytes.
+
+75
+00:04:31,330 --> 00:04:36,405
+Most episodes end by asking: how many of
+Sam's conversations fit now?
+
+76
+00:04:37,155 --> 00:04:38,840
+Part three.
+
+77
+00:04:38,840 --> 00:04:40,325
+The map.
+
+78
+00:04:40,325 --> 00:04:43,050
+This one picture is the whole course.
+
+79
+00:04:43,800 --> 00:04:46,185
+Here is the GPT block.
+
+80
+00:04:46,185 --> 00:04:48,770
+Token ids come in at the top.
+
+81
+00:04:48,770 --> 00:04:52,658
+Then norm, attention, norm
+and MLP, repeated for every
+
+82
+00:04:52,658 --> 00:04:56,130
+layer, with the residual
+stream down the left.
+
+83
+00:04:56,130 --> 00:04:59,530
+At the bottom, the output head picks the
+next token.
+
+84
+00:05:00,280 --> 00:05:05,090
+Every label on the right is an episode,
+pinned to the part it replaces.
+
+85
+00:05:05,090 --> 00:05:09,440
+When an episode feels abstract, come back
+here and find its label.
+
+86
+00:05:10,190 --> 00:05:12,050
+Let us zoom in.
+
+87
+00:05:12,050 --> 00:05:16,925
+At the embedding, episode three changes
+how positions enter the model, and
+
+88
+00:05:16,925 --> 00:05:21,800
+episode thirteen adds Engram, a hashed
+phrase lookup beside the embedding.
+
+89
+00:05:22,550 --> 00:05:25,135
+Attention is the busiest part.
+
+90
+00:05:25,135 --> 00:05:28,572
+Episode three improves the
+norms, and episode four
+
+91
+00:05:28,572 --> 00:05:31,620
+makes attention faster
+with the same math.
+
+92
+00:05:31,620 --> 00:05:36,055
+Episodes five and six shrink the keys and
+values it stores.
+
+93
+00:05:36,055 --> 00:05:39,426
+Episodes seven, eight and
+nine change which tokens
+
+94
+00:05:39,426 --> 00:05:42,730
+it reads, or replace it
+with a fixed-size memory.
+
+95
+00:05:43,480 --> 00:05:48,115
+Just below, in the MLP, episode three
+swaps in SwiGLU.
+
+96
+00:05:48,115 --> 00:05:51,989
+And episodes ten and eleven
+replace the one MLP with
+
+97
+00:05:51,989 --> 00:05:55,490
+many experts, where each
+token uses only a few.
+
+98
+00:05:56,240 --> 00:05:58,300
+Now the bottom of the map.
+
+99
+00:05:58,300 --> 00:06:03,960
+Episode twelve rewires the residual stream
+itself, the blue line on the left.
+
+100
+00:06:03,960 --> 00:06:07,710
+It adds mHC lanes and attention residuals.
+
+101
+00:06:08,460 --> 00:06:14,495
+And episode thirteen changes the output,
+with multi-token prediction and diffusion.
+
+102
+00:06:14,495 --> 00:06:17,289
+Its purple square marks
+a different saving: the
+
+103
+00:06:17,289 --> 00:06:19,370
+number of passes
+through the model.
+
+104
+00:06:20,120 --> 00:06:22,580
+The coloured squares are the budgets.
+
+105
+00:06:22,580 --> 00:06:27,915
+Blue cuts weight memory, orange cuts
+compute, and green cuts the KV cache.
+
+106
+00:06:27,915 --> 00:06:30,523
+Labels with no square,
+like the new norms,
+
+107
+00:06:30,523 --> 00:06:33,690
+improve the block without
+cutting one of the three.
+
+108
+00:06:34,440 --> 00:06:37,750
+Now the episodes in order, in five arcs.
+
+109
+00:06:37,750 --> 00:06:43,460
+Foundations, episodes zero to two, builds
+the block and defines the three budgets.
+
+110
+00:06:43,460 --> 00:06:48,870
+Better attention, episodes three to seven,
+cuts compute and the KV cache.
+
+111
+00:06:48,870 --> 00:06:52,180
+Fixed and sparse memory,
+episodes eight and nine,
+
+112
+00:06:52,180 --> 00:06:55,220
+goes after the same two
+budgets in a new way.
+
+113
+00:06:55,970 --> 00:07:00,330
+Experts, episodes ten and eleven, cuts
+compute per token.
+
+114
+00:07:00,330 --> 00:07:05,564
+And the frontier, episodes twelve to
+fourteen, rewires the stream, adds a new
+
+115
+00:07:05,564 --> 00:07:10,730
+lookup and new outputs, and then shows
+today's frontier models swap by swap.
+
+116
+00:07:11,480 --> 00:07:13,140
+Part four.
+
+117
+00:07:13,140 --> 00:07:17,915
+A handful of letters appear in every
+episode, so let us meet them once.
+
+118
+00:07:18,665 --> 00:07:26,650
+T is the number of tokens so far, the
+context length: up to 131,072 for Sam.
+
+119
+00:07:26,650 --> 00:07:29,125
+A small t means one position.
+
+120
+00:07:29,875 --> 00:07:35,485
+d is the model width: how many numbers
+each token carries in the residual stream.
+
+121
+00:07:35,485 --> 00:07:40,095
+For Llama 3.1 8B that is 4,096.
+
+122
+00:07:40,095 --> 00:07:43,045
+L is the number of layers: 32.
+
+123
+00:07:43,795 --> 00:07:48,705
+H is the number of query heads in each
+attention layer, 32 here.
+
+124
+00:07:48,705 --> 00:07:54,880
+And hd, the head dimension, is how many
+numbers each head works with: 128.
+
+125
+00:07:55,630 --> 00:07:57,715
+A check you can do yourself.
+
+126
+00:07:57,715 --> 00:08:05,315
+32 heads times 128 numbers per head is
+4,096, exactly the model width d.
+
+127
+00:08:06,065 --> 00:08:10,125
+H_kv is the number of key and value heads:
+8.
+
+128
+00:08:10,125 --> 00:08:13,877
+It is smaller than H because
+groups of query heads share
+
+129
+00:08:13,877 --> 00:08:16,825
+keys and values, the swap
+from episode five.
+
+130
+00:08:17,575 --> 00:08:24,460
+V is the vocabulary size: 128,256
+different tokens.
+
+131
+00:08:24,460 --> 00:08:28,970
+Then k is how many items get picked, like
+the top k experts.
+
+132
+00:08:28,970 --> 00:08:33,595
+And BF16 is the two byte format for
+weights and caches.
+
+133
+00:08:34,345 --> 00:08:36,030
+Part five.
+
+134
+00:08:36,030 --> 00:08:38,205
+How to follow along in the code.
+
+135
+00:08:38,955 --> 00:08:44,490
+One command runs every test, so every
+claim in this course is a passing test.
+
+136
+00:08:44,490 --> 00:08:47,222
+You can also run one
+chapter's tests,
+
+137
+00:08:47,222 --> 00:08:50,915
+regenerate the diagrams,
+or rebuild the PDF guide.
+
+138
+00:08:51,665 --> 00:08:53,975
+Here is a good way to study.
+
+139
+00:08:53,975 --> 00:08:59,594
+After an episode, open its module in the
+llm_arch package and break something on
+
+140
+00:08:59,594 --> 00:09:04,460
+purpose: remove the causal mask, set a
+gate to one, or drop a bias.
+
+141
+00:09:04,460 --> 00:09:06,770
+Then watch which test fails.
+
+142
+00:09:06,770 --> 00:09:10,270
+The appendix of the guide tells you what
+each test proves.
+
+143
+00:09:11,020 --> 00:09:12,855
+Let us recap.
+
+144
+00:09:12,855 --> 00:09:17,466
+Almost every LLM is still GPT-2's
+block, with one or two parts
+
+145
+00:09:17,466 --> 00:09:21,940
+swapped to spend less weight
+memory, compute, or KV cache.
+
+146
+00:09:21,940 --> 00:09:25,675
+So ask of every method: which part, and
+which budget?
+
+147
+00:09:25,675 --> 00:09:33,260
+Sam runs Llama 3.1 8B on one 80 gigabyte
+GPU, and 3 long conversations fit today.
+
+148
+00:09:33,260 --> 00:09:38,085
+Every episode goes problem, idea, step by
+step, numbers, proof.
+
+149
+00:09:38,835 --> 00:09:43,651
+Next, episode zero builds the
+foundations: vectors, dot products,
+
+150
+00:09:43,651 --> 00:09:49,220
+matrix multiplies, softmax, and the
+bytes that decide what a model costs.
+
+151
+00:09:49,220 --> 00:09:50,770
+See you there.

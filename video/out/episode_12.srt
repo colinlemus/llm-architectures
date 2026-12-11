@@ -1,0 +1,989 @@
+1
+00:00:00,250 --> 00:00:04,385
+Welcome back to LLM Architectures, Step by
+Step.
+
+2
+00:00:04,385 --> 00:00:08,470
+This is episode twelve: rewiring the
+residual stream.
+
+3
+00:00:08,470 --> 00:00:13,890
+Three parts of GPT-2's design survived
+untouched until 2025 and 2026: the
+
+4
+00:00:13,890 --> 00:00:19,162
+residual stream that carries each
+token up the stack, the lookup at the
+
+5
+00:00:19,162 --> 00:00:23,480
+entrance, and the output that writes
+one token per pass.
+
+6
+00:00:23,480 --> 00:00:25,730
+Today we rewire the first one.
+
+7
+00:00:26,480 --> 00:00:28,340
+Here is the plan.
+
+8
+00:00:28,340 --> 00:00:32,622
+First, the problem: every layer's
+edit is added at weight exactly
+
+9
+00:00:32,622 --> 00:00:36,800
+one, so the stream keeps growing
+and early edits get drowned.
+
+10
+00:00:36,800 --> 00:00:41,260
+Second, hyper-connections, which widen the
+stream into four lanes.
+
+11
+00:00:41,260 --> 00:00:47,560
+Third, mHC from DeepSeek V4, which only
+allows lane mixing that cannot amplify.
+
+12
+00:00:48,310 --> 00:00:51,944
+And fourth, attention
+residuals from Kimi K3, where
+
+13
+00:00:51,944 --> 00:00:55,595
+each layer chooses which
+earlier outputs to read.
+
+14
+00:00:55,595 --> 00:00:59,220
+Along the way, every number is computed by
+the code.
+
+15
+00:00:59,970 --> 00:01:03,555
+First, a quick look back at three ideas we
+need.
+
+16
+00:01:03,555 --> 00:01:08,621
+In episode one we met the residual
+stream: each token's vector travels
+
+17
+00:01:08,621 --> 00:01:14,065
+up the stack, and every attention and
+MLP half-block adds its edit to it.
+
+18
+00:01:14,065 --> 00:01:16,914
+In episode zero we saw
+that softmax turns
+
+19
+00:01:16,914 --> 00:01:20,200
+scores into shares that
+always add up to one.
+
+20
+00:01:20,200 --> 00:01:26,450
+And in episode three we met RMSNorm, which
+rescales a vector to a standard size.
+
+21
+00:01:27,200 --> 00:01:28,810
+Part one.
+
+22
+00:01:28,810 --> 00:01:32,735
+The problem: every edit is added at weight
+exactly one.
+
+23
+00:01:33,485 --> 00:01:37,620
+Here is the rule every model since GPT-2
+follows.
+
+24
+00:01:37,620 --> 00:01:42,655
+Each layer reads the stream x, computes an
+edit, f of x, and adds it.
+
+25
+00:01:42,655 --> 00:01:45,665
+So x becomes x plus f of x.
+
+26
+00:01:45,665 --> 00:01:50,300
+Notice what is missing: nothing ever
+scales an edit up or down.
+
+27
+00:01:50,300 --> 00:01:53,825
+Every edit goes in with a weight of
+exactly one.
+
+28
+00:01:54,575 --> 00:01:56,992
+Picture a shared
+document where every
+
+29
+00:01:56,992 --> 00:01:59,960
+editor may only add a
+paragraph at the end.
+
+30
+00:01:59,960 --> 00:02:03,245
+Nobody may delete, shorten or reorder.
+
+31
+00:02:03,245 --> 00:02:06,681
+After sixty four editors the
+document is long, and one
+
+32
+00:02:06,681 --> 00:02:10,245
+more paragraph barely changes
+what the whole thing says.
+
+33
+00:02:10,995 --> 00:02:14,005
+Let us watch it happen with the project's
+code.
+
+34
+00:02:14,005 --> 00:02:18,065
+We start from an empty stream and run
+sixty four layers.
+
+35
+00:02:18,065 --> 00:02:23,600
+Each layer adds an edit of length exactly
+one, pointing in a random direction.
+
+36
+00:02:23,600 --> 00:02:28,025
+Watch the stream's length climb, while the
+newest edit's share keeps shrinking.
+
+37
+00:02:28,775 --> 00:02:33,076
+Because the edits point in different
+directions, they partly cancel, so
+
+38
+00:02:33,076 --> 00:02:37,235
+the length grows roughly like the
+square root of the layer number.
+
+39
+00:02:37,235 --> 00:02:41,795
+That is the dashed grey line, and the blue
+stream follows it closely.
+
+40
+00:02:41,795 --> 00:02:47,695
+After sixty four layers, the stream is 7.1
+times longer than any single edit.
+
+41
+00:02:48,445 --> 00:02:51,230
+The right panel shows the consequence.
+
+42
+00:02:51,230 --> 00:02:55,790
+One edit's share of the stream is one
+divided by the stream's length.
+
+43
+00:02:55,790 --> 00:02:58,325
+It starts at one and falls fast.
+
+44
+00:02:58,325 --> 00:03:03,575
+By the last layer, a new edit moves the
+stream by only about 14 percent.
+
+45
+00:03:04,325 --> 00:03:08,085
+And no later layer can turn an early edit
+back up.
+
+46
+00:03:08,085 --> 00:03:12,237
+Once layer three's edit is buried
+under sixty others, it stays a
+
+47
+00:03:12,237 --> 00:03:16,095
+thin sliver, because everything
+is added with weight one.
+
+48
+00:03:16,095 --> 00:03:18,970
+The project's tests check exactly this.
+
+49
+00:03:19,720 --> 00:03:22,905
+Kimi's paper makes a sharp observation.
+
+50
+00:03:22,905 --> 00:03:27,744
+The plain stream is itself a crude kind
+of linear attention, running across
+
+51
+00:03:27,744 --> 00:03:33,065
+layers instead of across tokens: every
+layer's output is summed with weight one.
+
+52
+00:03:33,065 --> 00:03:35,400
+That suggests two fixes.
+
+53
+00:03:35,400 --> 00:03:39,400
+Give the stream more room, or let each
+layer choose what to read.
+
+54
+00:03:40,150 --> 00:03:41,835
+Part two.
+
+55
+00:03:41,835 --> 00:03:45,235
+Hyper-connections: four lanes instead of
+one.
+
+56
+00:03:45,985 --> 00:03:48,845
+The first fix gives the stream more room.
+
+57
+00:03:48,845 --> 00:03:52,755
+Step one: copy each token's vector into
+four lanes.
+
+58
+00:03:52,755 --> 00:03:56,009
+The stream stops being
+one vector of d numbers
+
+59
+00:03:56,009 --> 00:03:59,405
+and becomes a four by d
+matrix, which we call H.
+
+60
+00:04:00,155 --> 00:04:02,165
+Step two, read.
+
+61
+00:04:02,165 --> 00:04:05,523
+Before a layer runs, a
+learned mix of the lanes,
+
+62
+00:04:05,523 --> 00:04:09,600
+called pre, blends the four
+lanes into one input vector.
+
+63
+00:04:09,600 --> 00:04:16,025
+The layer itself, attention or MLP, works
+on that single vector exactly as before.
+
+64
+00:04:16,775 --> 00:04:18,735
+Step three, write.
+
+65
+00:04:18,735 --> 00:04:21,902
+The layer's edit is added
+back into each lane by a
+
+66
+00:04:21,902 --> 00:04:25,420
+different amount, set by
+learned weights called post.
+
+67
+00:04:25,420 --> 00:04:29,795
+One lane might take the whole edit,
+another half of it, another none.
+
+68
+00:04:30,545 --> 00:04:32,480
+Step four, trade.
+
+69
+00:04:32,480 --> 00:04:36,720
+Between layers, a four by four
+matrix called the junction, J,
+
+70
+00:04:36,720 --> 00:04:41,030
+mixes the lanes, so content can
+move from one lane to another.
+
+71
+00:04:41,780 --> 00:04:45,165
+Put together, a whole layer fits on one
+line.
+
+72
+00:04:45,165 --> 00:04:48,064
+The new stream is the
+junction times the old
+
+73
+00:04:48,064 --> 00:04:50,925
+stream, plus post times
+the layer's edit.
+
+74
+00:04:50,925 --> 00:04:53,650
+And the layer reads pre times the stream.
+
+75
+00:04:54,400 --> 00:04:56,335
+Here is the picture.
+
+76
+00:04:56,335 --> 00:04:58,995
+Four lanes run from left to right.
+
+77
+00:04:58,995 --> 00:05:04,270
+The purple box is pre: it reads a mix of
+the lanes and sends it down to the layer.
+
+78
+00:05:05,020 --> 00:05:10,280
+The red box is the layer, attention or
+MLP, computing its edit.
+
+79
+00:05:10,280 --> 00:05:14,180
+The green box, post, writes that edit back
+into the lanes.
+
+80
+00:05:14,930 --> 00:05:20,665
+Finally, the junction J lets the four
+lanes trade content before the next layer.
+
+81
+00:05:20,665 --> 00:05:25,198
+Notice that the plain residual
+stream is just a special case:
+
+82
+00:05:25,198 --> 00:05:28,765
+one lane, with pre, post and J
+all equal to one.
+
+83
+00:05:29,515 --> 00:05:33,475
+Let us check the write step with real
+numbers from the code.
+
+84
+00:05:33,475 --> 00:05:37,785
+Every lane starts at one, and the layer's
+edit is also one.
+
+85
+00:05:37,785 --> 00:05:41,085
+With post equal to one,
+zero, one half and zero,
+
+86
+00:05:41,085 --> 00:05:44,270
+lane one takes the whole
+edit and ends at 2.
+
+87
+00:05:44,270 --> 00:05:47,155
+Lane two takes none and stays at 1.
+
+88
+00:05:47,155 --> 00:05:50,405
+Lane three takes half and ends at 1.5.
+
+89
+00:05:51,155 --> 00:05:54,998
+That is exactly what the test
+for this layer checks: lane two
+
+90
+00:05:54,998 --> 00:05:58,905
+receives none of the edit, and
+lane three receives half of it.
+
+91
+00:05:59,655 --> 00:06:01,640
+So where is the catch?
+
+92
+00:06:01,640 --> 00:06:03,325
+The junction.
+
+93
+00:06:03,325 --> 00:06:07,436
+If J amplifies even a little,
+say by a factor of one point
+
+94
+00:06:07,436 --> 00:06:11,406
+one per layer, then after
+sixty layers the signal is one
+
+95
+00:06:11,406 --> 00:06:15,375
+point one to the sixtieth
+power: about 300 times bigger.
+
+96
+00:06:16,125 --> 00:06:20,693
+DeepSeek reported that in a 27
+billion parameter test, the signal
+
+97
+00:06:20,693 --> 00:06:25,050
+grew about three thousand times,
+and training became unstable.
+
+98
+00:06:25,800 --> 00:06:30,760
+Part three. mHC: only allow junctions that
+cannot amplify.
+
+99
+00:06:30,760 --> 00:06:33,960
+This is the version used in DeepSeek V4.
+
+100
+00:06:34,710 --> 00:06:40,070
+Manifold-constrained hyper-connections,
+mHC for short, add one rule.
+
+101
+00:06:40,070 --> 00:06:43,430
+Every junction must be doubly stochastic.
+
+102
+00:06:43,430 --> 00:06:47,248
+That means three things: no
+negative entries, every row
+
+103
+00:06:47,248 --> 00:06:50,580
+adds up to one, and every
+column adds up to one.
+
+104
+00:06:51,330 --> 00:06:53,140
+Why does that help?
+
+105
+00:06:53,140 --> 00:06:57,700
+Each output lane becomes a weighted
+average of the input lanes.
+
+106
+00:06:57,700 --> 00:07:00,623
+So the junction can only
+shuffle and average the
+
+107
+00:07:00,623 --> 00:07:03,585
+lanes, and it can never
+make the total bigger.
+
+108
+00:07:03,585 --> 00:07:08,910
+In math terms, its largest stretch factor,
+the spectral norm, is exactly one.
+
+109
+00:07:09,660 --> 00:07:12,020
+Think of four buckets of water.
+
+110
+00:07:12,020 --> 00:07:16,955
+The junction pours water between the
+buckets, but it can never add any.
+
+111
+00:07:16,955 --> 00:07:20,530
+Pour as often as you like: the total never
+grows.
+
+112
+00:07:21,280 --> 00:07:24,565
+But a learned matrix can hold any numbers
+at all.
+
+113
+00:07:24,565 --> 00:07:27,925
+How do we turn it into a doubly stochastic
+one?
+
+114
+00:07:27,925 --> 00:07:31,085
+With a classic recipe called
+Sinkhorn-Knopp.
+
+115
+00:07:31,085 --> 00:07:35,735
+Step one: exponentiate every entry, so all
+of them are positive.
+
+116
+00:07:36,485 --> 00:07:39,545
+Step two: divide each row by its sum.
+
+117
+00:07:39,545 --> 00:07:43,020
+Now the rows add up to one, but the
+columns do not.
+
+118
+00:07:43,770 --> 00:07:46,955
+Step three: divide each column by its sum.
+
+119
+00:07:46,955 --> 00:07:50,855
+Now the columns add up to one, but the
+rows drift slightly.
+
+120
+00:07:51,605 --> 00:07:54,465
+Step four: repeat steps two and three.
+
+121
+00:07:54,465 --> 00:07:59,640
+Each round the drift gets smaller, and
+rows and columns converge to one together.
+
+122
+00:08:00,390 --> 00:08:04,100
+Here it is, running on a real four by four
+junction.
+
+123
+00:08:04,100 --> 00:08:07,635
+First the raw learned numbers, some of
+them negative.
+
+124
+00:08:07,635 --> 00:08:10,845
+Exponentiate, and everything is positive.
+
+125
+00:08:10,845 --> 00:08:14,205
+Then rows, then columns, then rows again.
+
+126
+00:08:14,205 --> 00:08:18,965
+Watch the small sums: orange means not yet
+one, green means one.
+
+127
+00:08:18,965 --> 00:08:23,625
+After round one, the worst row sum misses
+one by 0.30.
+
+128
+00:08:23,625 --> 00:08:27,400
+After round three, by only 0.015.
+
+129
+00:08:28,150 --> 00:08:32,110
+Here is the same run in the guide, one
+panel per step.
+
+130
+00:08:32,110 --> 00:08:36,070
+On the left, the learned matrix with its
+negative entries.
+
+131
+00:08:36,070 --> 00:08:40,293
+Next to it, the exponentiated
+matrix: every entry positive,
+
+132
+00:08:40,293 --> 00:08:43,370
+but neither rows nor columns
+add up to one.
+
+133
+00:08:44,120 --> 00:08:48,495
+In panel two, every row
+sum on the right is one,
+
+134
+00:08:48,495 --> 00:08:53,030
+but the column sums below
+run from 0.65 to 1.62.
+
+135
+00:08:53,030 --> 00:08:58,080
+Panel three is the other way round: the
+columns are one, and the rows are not.
+
+136
+00:08:58,830 --> 00:09:03,940
+The last panel is the junction J after
+five hundred rounds in the code.
+
+137
+00:09:03,940 --> 00:09:07,125
+Every row and every column sums to one.
+
+138
+00:09:07,125 --> 00:09:14,200
+The code confirms it is doubly stochastic,
+and its spectral norm comes out at 1.000.
+
+139
+00:09:14,950 --> 00:09:16,935
+Now, why it matters.
+
+140
+00:09:16,935 --> 00:09:20,621
+Take sixty four junctions, each
+only slightly above the
+
+141
+00:09:20,621 --> 00:09:24,870
+identity: ones on the diagonal,
+plus a little positive noise.
+
+142
+00:09:24,870 --> 00:09:30,505
+On average each one stretches the signal
+by a factor of about 1.16.
+
+143
+00:09:30,505 --> 00:09:35,855
+Watch the signal pass through all of them,
+next to the same junctions after Sinkhorn.
+
+144
+00:09:36,605 --> 00:09:39,065
+Here is that result in the guide.
+
+145
+00:09:39,065 --> 00:09:42,600
+The orange line is the unconstrained
+junctions.
+
+146
+00:09:42,600 --> 00:09:48,085
+After sixty four layers the signal is
+5,063 times bigger.
+
+147
+00:09:48,085 --> 00:09:53,685
+Mind the scale: it is logarithmic, so each
+grid line is ten times the one below.
+
+148
+00:09:54,435 --> 00:09:59,520
+The green line is mHC: the very same
+junctions after Sinkhorn.
+
+149
+00:09:59,520 --> 00:10:01,430
+It never grows.
+
+150
+00:10:01,430 --> 00:10:06,855
+It settles slightly lower and ends at 0.53
+times its starting size.
+
+151
+00:10:07,605 --> 00:10:11,265
+DeepSeek V4 uses mHC with four lanes.
+
+152
+00:10:11,265 --> 00:10:13,634
+According to the
+published figures, it
+
+153
+00:10:13,634 --> 00:10:16,600
+costs about seven percent
+more training time.
+
+154
+00:10:16,600 --> 00:10:20,543
+The tests check that Sinkhorn
+makes a doubly stochastic
+
+155
+00:10:20,543 --> 00:10:24,128
+junction, and that
+unconstrained junctions explode
+
+156
+00:10:24,128 --> 00:10:28,000
+past a thousand times while mHC
+never rises above one.
+
+157
+00:10:28,750 --> 00:10:30,410
+Part four.
+
+158
+00:10:30,410 --> 00:10:34,520
+Attention residuals: each layer chooses
+what to read.
+
+159
+00:10:34,520 --> 00:10:37,195
+This is the approach in Kimi K3.
+
+160
+00:10:37,945 --> 00:10:41,080
+Hyper-connections give the stream more
+room.
+
+161
+00:10:41,080 --> 00:10:43,990
+Attention residuals take the other path.
+
+162
+00:10:43,990 --> 00:10:47,871
+Instead of summing every earlier
+output with weight one, each
+
+163
+00:10:47,871 --> 00:10:51,815
+layer attends over the earlier
+layers, and picks what to read.
+
+164
+00:10:52,565 --> 00:10:55,689
+This is the attention we
+already know, turned
+
+165
+00:10:55,689 --> 00:10:59,250
+sideways: across layers
+instead of across tokens.
+
+166
+00:10:59,250 --> 00:11:01,835
+Each layer has one learned query.
+
+167
+00:11:01,835 --> 00:11:06,920
+The keys are the earlier layers' outputs,
+normalised with RMSNorm.
+
+168
+00:11:06,920 --> 00:11:09,570
+The values are those same outputs, raw.
+
+169
+00:11:10,320 --> 00:11:15,505
+In one line: a layer's input is a weighted
+sum of the earlier outputs.
+
+170
+00:11:15,505 --> 00:11:20,380
+The weights are a softmax of the query,
+dotted with each normalised output.
+
+171
+00:11:21,130 --> 00:11:23,940
+Two good things follow from the softmax.
+
+172
+00:11:23,940 --> 00:11:29,200
+The shares add up to one, so the input
+never blows up the way the plain sum does.
+
+173
+00:11:29,200 --> 00:11:32,050
+And an early layer's edit
+can come back at full
+
+174
+00:11:32,050 --> 00:11:35,325
+strength deep in the stack,
+instead of being a sliver.
+
+175
+00:11:36,075 --> 00:11:38,385
+Let us watch a layer choose.
+
+176
+00:11:38,385 --> 00:11:43,595
+Here are twelve earlier outputs: the
+embedding, then layers one to eleven.
+
+177
+00:11:43,595 --> 00:11:48,330
+With a zero query, every output gets the
+same share, one twelfth.
+
+178
+00:11:48,330 --> 00:11:50,896
+Now we point the query
+along layer one's
+
+179
+00:11:50,896 --> 00:11:53,815
+normalised output and
+turn up its strength.
+
+180
+00:11:53,815 --> 00:11:57,915
+The shares pile onto layer one, and they
+always add up to one.
+
+181
+00:11:58,665 --> 00:12:00,850
+Here is the guide's figure.
+
+182
+00:12:00,850 --> 00:12:03,921
+On the left, the plain
+residual: every earlier
+
+183
+00:12:03,921 --> 00:12:07,485
+output enters with weight
+one, all of them, always.
+
+184
+00:12:07,485 --> 00:12:09,360
+The layer has no say.
+
+185
+00:12:10,110 --> 00:12:13,870
+In the middle, layer twelve reaches back
+to layer one.
+
+186
+00:12:13,870 --> 00:12:16,981
+With a query aligned to
+layer one's output, the
+
+187
+00:12:16,981 --> 00:12:19,695
+code puts 100 percent
+of the input on it.
+
+188
+00:12:20,445 --> 00:12:25,030
+Attending over every earlier layer, at
+every layer, adds work.
+
+189
+00:12:25,030 --> 00:12:28,415
+So Kimi K3 uses a block version.
+
+190
+00:12:28,415 --> 00:12:31,173
+It sums the outputs
+inside blocks of four
+
+191
+00:12:31,173 --> 00:12:34,225
+layers first, then
+attends over the blocks.
+
+192
+00:12:34,225 --> 00:12:37,375
+Here, twelve outputs become just 3 blocks.
+
+193
+00:12:38,125 --> 00:12:43,138
+And the result, as Kimi reports it: the
+model matched a baseline trained with
+
+194
+00:12:43,138 --> 00:12:48,310
+one point two five times the compute,
+for under two percent slower inference.
+
+195
+00:12:48,310 --> 00:12:51,073
+The tests check that the
+shares add up to one,
+
+196
+00:12:51,073 --> 00:12:53,535
+and that a layer can
+pick an early layer.
+
+197
+00:12:54,285 --> 00:12:56,120
+Let us recap.
+
+198
+00:12:56,120 --> 00:12:59,779
+The plain residual stream
+adds every edit with weight
+
+199
+00:12:59,779 --> 00:13:03,805
+exactly one, so it grows and
+each edit becomes a sliver.
+
+200
+00:13:03,805 --> 00:13:08,837
+Hyper-connections widen it into four
+lanes, with learned read, write and
+
+201
+00:13:08,837 --> 00:13:14,078
+mixing weights. mHC, in DeepSeek V4,
+makes every junction doubly stochastic
+
+202
+00:13:14,078 --> 00:13:18,990
+with Sinkhorn-Knopp, so sixty four
+layers cannot blow up the signal.
+
+203
+00:13:18,990 --> 00:13:23,043
+And attention residuals, in
+Kimi K3, let each layer pick
+
+204
+00:13:23,043 --> 00:13:26,590
+what to read with a softmax
+over earlier outputs.
+
+205
+00:13:27,340 --> 00:13:32,250
+That rewires the first of the three parts
+GPT-2 left untouched.
+
+206
+00:13:32,250 --> 00:13:36,933
+In the next episode we rewire the
+other two: the lookup at the entrance,
+
+207
+00:13:36,933 --> 00:13:41,710
+with Engram, and the output, with
+multi-token prediction and diffusion.
+
+208
+00:13:41,710 --> 00:13:43,260
+See you there.

@@ -1,0 +1,711 @@
+1
+00:00:00,250 --> 00:00:04,385
+Welcome back to LLM Architectures, Step by
+Step.
+
+2
+00:00:04,385 --> 00:00:08,295
+This is episode five: sharing keys and
+values.
+
+3
+00:00:08,295 --> 00:00:12,555
+It asks one small question with a
+surprisingly large answer.
+
+4
+00:00:12,555 --> 00:00:16,780
+How many key and value heads does each
+token really have to store?
+
+5
+00:00:17,530 --> 00:00:19,390
+Here is the plan.
+
+6
+00:00:19,390 --> 00:00:23,775
+First, a quick reminder of what we need
+from earlier episodes.
+
+7
+00:00:23,775 --> 00:00:29,285
+Then three layouts for attention heads:
+multi-head, multi-query and grouped-query.
+
+8
+00:00:29,285 --> 00:00:33,785
+Then grouped-query attention step by step,
+following the project's code.
+
+9
+00:00:34,535 --> 00:00:40,745
+After that, we measure what it buys Sam,
+counted in whole conversations on one GPU.
+
+10
+00:00:40,745 --> 00:00:43,420
+And finally, the price we pay for it.
+
+11
+00:00:44,170 --> 00:00:46,155
+Last time, in short.
+
+12
+00:00:46,155 --> 00:00:51,252
+In episode one we split attention into
+heads, each with its own query, key
+
+13
+00:00:51,252 --> 00:00:56,165
+and value, and we kept every token's
+keys and values in the KV cache.
+
+14
+00:00:56,165 --> 00:01:02,392
+In episode two we met Sam, who serves
+Llama 3.1 8B on one 80 gigabyte GPU,
+
+15
+00:01:02,392 --> 00:01:08,275
+where one full length conversation's
+cache costs about 17 gigabytes.
+
+16
+00:01:08,275 --> 00:01:11,932
+And episode four named that
+cache as one of attention's
+
+17
+00:01:11,932 --> 00:01:14,925
+two costs that keep growing
+with the context.
+
+18
+00:01:15,675 --> 00:01:21,135
+Sam's model has 32 query heads, each 128
+numbers wide.
+
+19
+00:01:21,135 --> 00:01:24,270
+So the question of this episode is
+precise.
+
+20
+00:01:24,270 --> 00:01:27,888
+When a token is written, how
+many key and value heads does
+
+21
+00:01:27,888 --> 00:01:31,195
+it have to leave behind in
+the cache, in every layer?
+
+22
+00:01:31,945 --> 00:01:36,380
+Here is the picture, drawn with eight
+query heads to keep it readable.
+
+23
+00:01:36,380 --> 00:01:41,615
+Purple boxes are query heads, and green
+boxes are key and value heads.
+
+24
+00:01:41,615 --> 00:01:44,225
+Only the green boxes are cached.
+
+25
+00:01:44,225 --> 00:01:47,510
+All three layouts compute attention the
+same way.
+
+26
+00:01:47,510 --> 00:01:50,910
+They differ only in how many green boxes
+there are.
+
+27
+00:01:51,660 --> 00:01:55,445
+On the left is multi-head attention, or
+MHA.
+
+28
+00:01:55,445 --> 00:01:58,955
+Every query head has its own key and value
+head.
+
+29
+00:01:58,955 --> 00:02:02,730
+Eight query heads, eight KV
+heads, so each token stores
+
+30
+00:02:02,730 --> 00:02:06,665
+sixteen vectors per layer:
+eight keys and eight values.
+
+31
+00:02:06,665 --> 00:02:12,290
+This is the original design, used by GPT-2
+and Llama 2 7B.
+
+32
+00:02:13,040 --> 00:02:16,075
+Now jump to the other extreme, on the
+right.
+
+33
+00:02:16,075 --> 00:02:19,730
+Multi-query attention, or
+MQA, makes all the query
+
+34
+00:02:19,730 --> 00:02:22,960
+heads share one single
+key and value head.
+
+35
+00:02:22,960 --> 00:02:25,795
+Eight arrows land on one green box.
+
+36
+00:02:25,795 --> 00:02:31,105
+The cache drops to two vectors per token
+per layer: one key and one value.
+
+37
+00:02:31,105 --> 00:02:35,055
+It is the smallest cache possible, but it
+costs some quality.
+
+38
+00:02:35,805 --> 00:02:38,690
+The middle is the compromise that won.
+
+39
+00:02:38,690 --> 00:02:42,438
+Grouped-query attention, or
+GQA, splits the query heads
+
+40
+00:02:42,438 --> 00:02:46,550
+into groups, and each group
+shares one key and value head.
+
+41
+00:02:46,550 --> 00:02:51,625
+Here, groups of four share, so there are
+two KV heads and four cached vectors.
+
+42
+00:02:52,375 --> 00:02:58,310
+Grouped-query attention is what Llama 2
+70B and every Llama 3 model use.
+
+43
+00:02:58,310 --> 00:03:02,304
+Sam's model has 32 query
+heads and 8 KV heads, so
+
+44
+00:03:02,304 --> 00:03:06,460
+each KV head is shared by
+a group of 4 query heads.
+
+45
+00:03:07,210 --> 00:03:09,570
+An everyday picture helps.
+
+46
+00:03:09,570 --> 00:03:14,180
+Think of the query heads as students and
+the KV heads as textbooks.
+
+47
+00:03:14,180 --> 00:03:17,415
+MHA gives every student their own book.
+
+48
+00:03:17,415 --> 00:03:20,650
+MQA makes the whole class share one book.
+
+49
+00:03:20,650 --> 00:03:24,385
+GQA gives each table of four students one
+book.
+
+50
+00:03:24,385 --> 00:03:29,085
+Fewer books make a lighter bag to carry
+around, and that bag is the cache.
+
+51
+00:03:29,835 --> 00:03:34,995
+Now let us watch it at full size, with
+Sam's 32 query heads in a row.
+
+52
+00:03:34,995 --> 00:03:38,330
+First, 32 KV heads, one each.
+
+53
+00:03:38,330 --> 00:03:44,115
+That is MHA, and the cache bar is full:
+512 kibibytes per token.
+
+54
+00:03:44,115 --> 00:03:47,850
+Now the KV heads merge into 8 groups of 4.
+
+55
+00:03:47,850 --> 00:03:51,960
+The bar shrinks to a quarter, 128
+kibibytes.
+
+56
+00:03:51,960 --> 00:03:57,935
+Finally they merge into a single head,
+MQA, with just 16 kibibytes per token.
+
+57
+00:03:58,685 --> 00:04:00,295
+Part one.
+
+58
+00:04:00,295 --> 00:04:03,120
+Grouped-query attention, step by step.
+
+59
+00:04:03,870 --> 00:04:06,230
+The recipe has three steps.
+
+60
+00:04:06,230 --> 00:04:11,115
+Step one: project the queries into H
+heads, exactly as before.
+
+61
+00:04:11,115 --> 00:04:15,275
+But project the keys and values into a
+smaller number of heads.
+
+62
+00:04:15,275 --> 00:04:20,350
+For Sam, that is 32 query heads, and only
+8 key and value heads.
+
+63
+00:04:21,100 --> 00:04:23,975
+Step two: the group
+size is the number of
+
+64
+00:04:23,975 --> 00:04:27,360
+query heads divided by
+the number of KV heads.
+
+65
+00:04:27,360 --> 00:04:30,345
+For Sam, 32 over 8 is 4.
+
+66
+00:04:30,345 --> 00:04:35,705
+Query head h reads KV head h divided by
+the group size, rounded down.
+
+67
+00:04:35,705 --> 00:04:39,284
+So query heads zero to
+3 read KV head zero,
+
+68
+00:04:39,284 --> 00:04:42,530
+the next 4 read KV
+head one, and so on.
+
+69
+00:04:43,280 --> 00:04:46,674
+Step three: run ordinary
+attention for every
+
+70
+00:04:46,674 --> 00:04:49,765
+query head, exactly as
+in episode one.
+
+71
+00:04:49,765 --> 00:04:54,450
+The only thing that changed is which keys
+and values each head reads.
+
+72
+00:04:54,450 --> 00:04:57,425
+And only the KV heads go into the cache.
+
+73
+00:04:58,175 --> 00:05:00,460
+Here is the project's code.
+
+74
+00:05:00,460 --> 00:05:03,395
+The queries are split into 32 heads.
+
+75
+00:05:03,395 --> 00:05:06,363
+The keys and values are
+split into only 8 heads
+
+76
+00:05:06,363 --> 00:05:09,555
+each, and those two arrays
+are what gets cached.
+
+77
+00:05:09,555 --> 00:05:13,190
+The group size is 32 over 8, which is 4.
+
+78
+00:05:13,190 --> 00:05:17,372
+Then one line, the repeat,
+copies each KV head 4 times,
+
+79
+00:05:17,372 --> 00:05:20,565
+and ordinary attention runs
+on the result.
+
+80
+00:05:21,315 --> 00:05:25,025
+Let us watch that repeat with the small
+eight head picture.
+
+81
+00:05:25,025 --> 00:05:27,585
+Two KV heads sit in the cache.
+
+82
+00:05:27,585 --> 00:05:32,320
+The repeat makes four copies of each, one
+per query head in its group.
+
+83
+00:05:32,320 --> 00:05:36,730
+Now every query head finds its key and
+value right below it.
+
+84
+00:05:36,730 --> 00:05:40,065
+The copies exist only for the computation.
+
+85
+00:05:40,065 --> 00:05:41,915
+They are never stored.
+
+86
+00:05:42,665 --> 00:05:45,025
+Notice what did not change.
+
+87
+00:05:45,025 --> 00:05:47,763
+Every query head still
+scores every past
+
+88
+00:05:47,763 --> 00:05:50,935
+token, so the attention
+compute is the same.
+
+89
+00:05:50,935 --> 00:05:56,345
+Only the cache shrinks, by the number of
+query heads over the number of KV heads.
+
+90
+00:05:56,345 --> 00:05:58,920
+For Sam, that is a factor of 4.
+
+91
+00:05:59,670 --> 00:06:02,480
+The tests show there is nothing magic
+here.
+
+92
+00:06:02,480 --> 00:06:06,143
+GQA is exactly MHA in
+which the heads of a group
+
+93
+00:06:06,143 --> 00:06:09,965
+happen to share identical
+key and value weights.
+
+94
+00:06:09,965 --> 00:06:14,100
+The project builds both versions and
+compares the outputs.
+
+95
+00:06:14,100 --> 00:06:17,260
+The largest difference is exactly zero.
+
+96
+00:06:17,260 --> 00:06:21,661
+Two more tests check that the cache
+shrinks by exactly the group size,
+
+97
+00:06:21,661 --> 00:06:25,810
+and that the query heads must be a
+whole multiple of the KV heads.
+
+98
+00:06:26,560 --> 00:06:28,245
+Part two.
+
+99
+00:06:28,245 --> 00:06:29,995
+What it buys Sam.
+
+100
+00:06:30,745 --> 00:06:33,155
+Let us put real numbers on it.
+
+101
+00:06:33,155 --> 00:06:37,577
+The cache per token is two, for keys
+and values, times the number of
+
+102
+00:06:37,577 --> 00:06:42,615
+layers, times the number of KV heads,
+times the head size, times two bytes.
+
+103
+00:06:42,615 --> 00:06:47,765
+For Sam's model with grouped-query
+attention, that is two times 32
+
+104
+00:06:47,765 --> 00:06:52,450
+layers, times 8 heads, times 128
+numbers, times two bytes.
+
+105
+00:06:52,450 --> 00:06:57,025
+That comes to 128 kibibytes for every
+single token.
+
+106
+00:06:57,775 --> 00:07:00,535
+Now the same model in three layouts.
+
+107
+00:07:00,535 --> 00:07:06,720
+With MHA's 32 KV heads, every token costs
+512 kibibytes.
+
+108
+00:07:06,720 --> 00:07:13,680
+A full conversation of 131 thousand tokens
+costs 68.7 gigabytes.
+
+109
+00:07:13,680 --> 00:07:17,330
+Not a single conversation fits on the GPU.
+
+110
+00:07:18,080 --> 00:07:24,957
+With GQA and 8 KV heads, as Llama 3.1
+really uses, each token costs 128
+
+111
+00:07:24,957 --> 00:07:31,930
+kibibytes, a conversation costs 17.2
+gigabytes, and 3 conversations fit.
+
+112
+00:07:32,680 --> 00:07:38,380
+And with MQA's single KV head, a
+token costs just 16 kibibytes, a
+
+113
+00:07:38,380 --> 00:07:43,730
+conversation 2.1 gigabytes, and
+29 conversations fit at once.
+
+114
+00:07:44,480 --> 00:07:47,090
+Here are the same numbers as bars.
+
+115
+00:07:47,090 --> 00:07:52,100
+The dashed line is the room left
+beside the weights: 80 gigabytes
+
+116
+00:07:52,100 --> 00:07:56,500
+of GPU, minus 16 gigabytes of
+weights, leaves about 64.
+
+117
+00:07:56,500 --> 00:07:59,760
+The MHA bar alone pokes over that line.
+
+118
+00:07:59,760 --> 00:08:05,035
+With MHA, a single long conversation does
+not fit next to the weights.
+
+119
+00:08:05,785 --> 00:08:09,501
+The GQA bar is a quarter
+of that height, and the
+
+120
+00:08:09,501 --> 00:08:13,145
+MQA bar is 32 times
+smaller than the MHA bar.
+
+121
+00:08:13,145 --> 00:08:16,620
+Small bars mean many conversations side by
+side.
+
+122
+00:08:17,370 --> 00:08:19,705
+Watch the GPU fill up.
+
+123
+00:08:19,705 --> 00:08:25,290
+Each column is Sam's 80 gigabytes, with 16
+gigabytes of weights at the bottom.
+
+124
+00:08:25,290 --> 00:08:29,025
+Now we add full length conversations one
+at a time.
+
+125
+00:08:29,025 --> 00:08:32,535
+With MHA, the very first one overflows.
+
+126
+00:08:32,535 --> 00:08:37,120
+With GQA, 3 fit, with about 12 gigabytes
+to spare.
+
+127
+00:08:37,120 --> 00:08:42,070
+With MQA, they keep stacking up, until 29
+of them fill the space.
+
+128
+00:08:42,820 --> 00:08:46,788
+A test rebuilds these headline
+numbers from first principles:
+
+129
+00:08:46,788 --> 00:08:50,655
+the weights, the bytes per
+token, and the context length.
+
+130
+00:08:50,655 --> 00:08:57,140
+Its name says it all: Sam's GPU fits 0,
+then 3, then 29 conversations.
+
+131
+00:08:57,140 --> 00:09:00,415
+No number on these slides was typed in by
+hand.
+
+132
+00:09:01,165 --> 00:09:03,825
+So why not always use MQA?
+
+133
+00:09:03,825 --> 00:09:09,360
+Because fewer KV heads means less room to
+store distinct information per token.
+
+134
+00:09:09,360 --> 00:09:12,667
+Fewer heads means less to
+store and less to read on
+
+135
+00:09:12,667 --> 00:09:15,745
+every step, but each
+query head can see less.
+
+136
+00:09:15,745 --> 00:09:21,020
+With one shared head, every query head
+must read the very same keys and values.
+
+137
+00:09:21,770 --> 00:09:25,830
+MQA's single shared head measurably hurts
+quality.
+
+138
+00:09:25,830 --> 00:09:31,615
+That is why GQA's middle ground won: a few
+KV heads, each shared by a group.
+
+139
+00:09:31,615 --> 00:09:34,650
+Which leaves a tempting question for next
+time.
+
+140
+00:09:34,650 --> 00:09:38,925
+Can we keep every head's own keys and
+values, and still store less?
+
+141
+00:09:39,675 --> 00:09:41,510
+Let us recap.
+
+142
+00:09:41,510 --> 00:09:45,820
+MHA gives every query head its own key and
+value head.
+
+143
+00:09:45,820 --> 00:09:48,905
+MQA shares one across all of them.
+
+144
+00:09:48,905 --> 00:09:55,515
+GQA shares one per group, and query head h
+reads KV head h divided by the group size.
+
+145
+00:09:55,515 --> 00:10:00,825
+The attention compute stays the same, and
+only the cache shrinks, by the group size.
+
+146
+00:10:00,825 --> 00:10:04,925
+For Sam, that turns zero
+long conversations into
+
+147
+00:10:04,925 --> 00:10:09,025
+3, or into 29 with MQA,
+at some cost in quality.
+
+148
+00:10:09,775 --> 00:10:13,877
+In the next episode, we compress
+keys and values instead of
+
+149
+00:10:13,877 --> 00:10:17,860
+sharing them, with multi-head
+latent attention, or MLA.
+
+150
+00:10:17,860 --> 00:10:19,410
+See you there.

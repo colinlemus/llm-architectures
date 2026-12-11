@@ -1,0 +1,1157 @@
+1
+00:00:00,250 --> 00:00:02,560
+Welcome to episode eight.
+
+2
+00:00:02,560 --> 00:00:05,558
+Every method so far
+still keeps a cache that
+
+3
+00:00:05,558 --> 00:00:08,920
+grows with the text, or
+throws old tokens away.
+
+4
+00:00:08,920 --> 00:00:12,776
+Today we replace the growing
+cache with one memory matrix
+
+5
+00:00:12,776 --> 00:00:15,980
+of fixed size, updated as
+each token arrives.
+
+6
+00:00:15,980 --> 00:00:18,966
+The whole family of
+methods in this episode
+
+7
+00:00:18,966 --> 00:00:22,230
+differs only in how that
+one matrix is updated.
+
+8
+00:00:22,980 --> 00:00:24,840
+Here is the plan.
+
+9
+00:00:24,840 --> 00:00:29,300
+First, we drop the softmax and a
+fixed-size memory appears.
+
+10
+00:00:29,300 --> 00:00:32,635
+Second, the catch: one summary gets muddy.
+
+11
+00:00:32,635 --> 00:00:37,995
+Third, three fixes: fade, overwrite, and
+fade every row at its own speed.
+
+12
+00:00:37,995 --> 00:00:40,955
+Fourth, Mamba-2 is the same machine.
+
+13
+00:00:40,955 --> 00:00:44,730
+And fifth, hybrids, which mix both kinds
+of layers.
+
+14
+00:00:45,480 --> 00:00:49,065
+First, a quick look back at three ideas we
+need.
+
+15
+00:00:49,065 --> 00:00:52,046
+From episode zero:
+attention scores are dot
+
+16
+00:00:52,046 --> 00:00:55,325
+products, and softmax
+turns them into shares.
+
+17
+00:00:55,325 --> 00:01:01,585
+From episode two: Sam's KV cache keeps one
+key and one value per token, per layer.
+
+18
+00:01:01,585 --> 00:01:05,475
+That is 128 kibibytes
+per token, so one long
+
+19
+00:01:05,475 --> 00:01:08,995
+conversation costs
+about 17 gigabytes.
+
+20
+00:01:08,995 --> 00:01:12,695
+And from episode seven:
+sliding windows cap that cache
+
+21
+00:01:12,695 --> 00:01:16,670
+by forgetting old tokens, with
+a few full layers mixed in.
+
+22
+00:01:17,420 --> 00:01:19,030
+Part one.
+
+23
+00:01:19,030 --> 00:01:23,330
+Drop the softmax, and the order of
+multiplication can change.
+
+24
+00:01:24,080 --> 00:01:27,771
+Softmax attention scores the
+queries against the keys,
+
+25
+00:01:27,771 --> 00:01:31,690
+applies the softmax, and then
+multiplies by the values.
+
+26
+00:01:31,690 --> 00:01:35,987
+The softmax sits in the middle, so
+the full T by T score matrix has to
+
+27
+00:01:35,987 --> 00:01:39,915
+be built first, and it grows with
+the square of the text length.
+
+28
+00:01:40,665 --> 00:01:45,325
+Now remove the softmax, and use the plain
+dot products as weights.
+
+29
+00:01:45,325 --> 00:01:49,773
+Then we can move the brackets:
+Q times K transposed, then
+
+30
+00:01:49,773 --> 00:01:54,460
+times V, equals Q times the
+product of K transposed and V.
+
+31
+00:01:54,460 --> 00:01:57,701
+For one token, the output
+is its query times a
+
+32
+00:01:57,701 --> 00:02:00,660
+running sum S of each key
+times its value.
+
+33
+00:02:01,410 --> 00:02:04,095
+Here are both groupings side by side.
+
+34
+00:02:04,095 --> 00:02:06,755
+On the left, softmax attention.
+
+35
+00:02:06,755 --> 00:02:09,527
+The orange block in
+the middle is the T by
+
+36
+00:02:09,527 --> 00:02:12,430
+T score matrix, and it
+grows with T squared.
+
+37
+00:02:13,180 --> 00:02:15,690
+On the right, linear attention.
+
+38
+00:02:15,690 --> 00:02:21,250
+K transposed times V is formed first, and
+it is a small d by d matrix.
+
+39
+00:02:21,250 --> 00:02:25,510
+Its size depends only on the head size,
+never on the text.
+
+40
+00:02:25,510 --> 00:02:30,160
+However long the conversation gets, this
+summary stays the same size.
+
+41
+00:02:30,910 --> 00:02:32,795
+Picture it like this.
+
+42
+00:02:32,795 --> 00:02:38,105
+The KV cache keeps every page of the book
+we have read, so it keeps getting thicker.
+
+43
+00:02:38,105 --> 00:02:41,697
+Linear attention keeps one
+summary sheet instead, and
+
+44
+00:02:41,697 --> 00:02:44,365
+adds a little to it after
+every page.
+
+45
+00:02:44,365 --> 00:02:47,965
+The sheet never grows, but everything has
+to fit on it.
+
+46
+00:02:48,715 --> 00:02:52,725
+The same computation has two forms, and
+both are used.
+
+47
+00:02:52,725 --> 00:02:58,212
+In training, the whole text is known,
+so we use the parallel form: build the
+
+48
+00:02:58,212 --> 00:03:03,860
+T by T matrix of plain dot products,
+zero out the future, and multiply by V.
+
+49
+00:03:03,860 --> 00:03:06,585
+GPUs are fast at exactly that.
+
+50
+00:03:07,335 --> 00:03:12,370
+When serving, tokens arrive one at a time,
+so we use the recurrent form.
+
+51
+00:03:12,370 --> 00:03:16,238
+For each new token, add the
+outer product of its key and
+
+52
+00:03:16,238 --> 00:03:20,405
+its value to S, then read the
+output as the query times S.
+
+53
+00:03:20,405 --> 00:03:23,080
+One small matrix per head, forever.
+
+54
+00:03:23,830 --> 00:03:28,120
+Let us run the recurrent form with
+real numbers from the project's
+
+55
+00:03:28,120 --> 00:03:32,115
+code: four tokens, with four
+numbers in each key and value.
+
+56
+00:03:32,115 --> 00:03:35,386
+The top row shows what each
+token adds: the outer
+
+57
+00:03:35,386 --> 00:03:38,990
+product of its key and its
+value, a four by four grid.
+
+58
+00:03:39,740 --> 00:03:42,025
+Now watch the memory fill.
+
+59
+00:03:42,025 --> 00:03:47,535
+Token one writes its key times its value,
+and S becomes exactly that grid.
+
+60
+00:03:47,535 --> 00:03:51,545
+Token two adds its own grid on top, cell
+by cell.
+
+61
+00:03:51,545 --> 00:03:54,605
+Then token three, and then token four.
+
+62
+00:03:54,605 --> 00:03:56,865
+Nothing is ever appended.
+
+63
+00:03:56,865 --> 00:04:00,165
+The same sixteen numbers just keep being
+updated.
+
+64
+00:04:00,915 --> 00:04:03,950
+That is the bottom row of the guide's
+figure.
+
+65
+00:04:03,950 --> 00:04:07,860
+Four tokens in, and the memory is still
+four by four.
+
+66
+00:04:07,860 --> 00:04:11,745
+After a million tokens, it would still be
+four by four.
+
+67
+00:04:11,745 --> 00:04:14,395
+It is updated, never extended.
+
+68
+00:04:15,145 --> 00:04:17,655
+Reading is a single product.
+
+69
+00:04:17,655 --> 00:04:21,365
+Token four's query weighs each
+row of S, and the weighted
+
+70
+00:04:21,365 --> 00:04:24,715
+rows add up to the output, one
+number per column.
+
+71
+00:04:24,715 --> 00:04:28,300
+There is no looking back over earlier
+tokens at all.
+
+72
+00:04:28,300 --> 00:04:30,775
+The whole past lives inside S.
+
+73
+00:04:31,525 --> 00:04:35,635
+Does this shortcut give the same answer as
+the parallel form?
+
+74
+00:04:35,635 --> 00:04:39,007
+On this example, the two
+forms differ by at most
+
+75
+00:04:39,007 --> 00:04:42,820
+nine times ten to the minus
+16, pure rounding noise.
+
+76
+00:04:42,820 --> 00:04:46,354
+Another test feeds in five,
+fifty and five hundred
+
+77
+00:04:46,354 --> 00:04:50,170
+tokens, and the memory keeps
+the same size every time.
+
+78
+00:04:50,920 --> 00:04:52,605
+Part two.
+
+79
+00:04:52,605 --> 00:04:55,205
+The catch: one summary gets muddy.
+
+80
+00:04:55,955 --> 00:04:59,090
+Plain linear attention only ever adds.
+
+81
+00:04:59,090 --> 00:05:02,075
+Store a value, v one, under some key.
+
+82
+00:05:02,075 --> 00:05:05,035
+Later, store v two under the same key.
+
+83
+00:05:05,035 --> 00:05:09,695
+Reading that key now returns v one plus v
+two: a blur of both.
+
+84
+00:05:09,695 --> 00:05:14,320
+Page one of the book is still in there,
+but mixed with everything written since.
+
+85
+00:05:15,070 --> 00:05:18,505
+Here is that experiment, run on two
+memories.
+
+86
+00:05:18,505 --> 00:05:22,790
+Both first store v one under a key, and
+read it back perfectly.
+
+87
+00:05:22,790 --> 00:05:25,550
+Then we write v two under the same key.
+
+88
+00:05:25,550 --> 00:05:30,885
+On the left, plain addition piles it on
+top, and we read back a mixture of both.
+
+89
+00:05:30,885 --> 00:05:34,803
+On the right, the delta rule
+first erases what the key held,
+
+90
+00:05:34,803 --> 00:05:38,460
+then writes v two, and reads
+back exactly the new value.
+
+91
+00:05:39,210 --> 00:05:44,583
+The guide's figure has the numbers. v
+one is one, minus zero point five and
+
+92
+00:05:44,583 --> 00:05:50,045
+zero point eight. v two is minus zero
+point six, one and zero point three.
+
+93
+00:05:50,045 --> 00:05:53,535
+Plain linear attention
+reads back zero point four,
+
+94
+00:05:53,535 --> 00:05:57,255
+zero point five and one
+point one, the orange bars.
+
+95
+00:05:57,255 --> 00:06:00,855
+That is simply the sum, and it matches
+neither value.
+
+96
+00:06:01,605 --> 00:06:04,692
+With the delta rule, at
+a write strength beta
+
+97
+00:06:04,692 --> 00:06:07,940
+of one, the green bars
+land exactly on v two.
+
+98
+00:06:07,940 --> 00:06:11,365
+The old value is gone, replaced by the new
+one.
+
+99
+00:06:12,115 --> 00:06:16,875
+The rest of this episode is about managing
+that one summary better.
+
+100
+00:06:16,875 --> 00:06:21,660
+Fade old content with a gate, overwrite
+instead of adding, or do both.
+
+101
+00:06:21,660 --> 00:06:24,906
+And a test pins the problem
+down: plain linear
+
+102
+00:06:24,906 --> 00:06:28,010
+attention cannot overwrite,
+it can only add.
+
+103
+00:06:28,760 --> 00:06:30,445
+Part three.
+
+104
+00:06:30,445 --> 00:06:33,445
+Fix one: fade old memory with a gate.
+
+105
+00:06:34,195 --> 00:06:36,305
+The first fix is simple.
+
+106
+00:06:36,305 --> 00:06:38,852
+Before each write,
+multiply the whole
+
+107
+00:06:38,852 --> 00:06:42,040
+memory by a gate value
+between zero and one.
+
+108
+00:06:42,040 --> 00:06:47,825
+Old content fades a little at every step,
+so recent tokens dominate the summary.
+
+109
+00:06:47,825 --> 00:06:51,925
+This is gated linear attention, often
+called GLA.
+
+110
+00:06:52,675 --> 00:06:56,010
+The gate can be computed from the token
+itself.
+
+111
+00:06:56,010 --> 00:07:00,220
+A full stop might choose a small gate,
+which means start fresh.
+
+112
+00:07:00,220 --> 00:07:02,962
+A word in the middle of
+a sentence might choose
+
+113
+00:07:02,962 --> 00:07:05,295
+a gate near one, which
+means keep going.
+
+114
+00:07:06,045 --> 00:07:08,155
+Watch one write fade.
+
+115
+00:07:08,155 --> 00:07:12,665
+A token writes a value of one, and then
+only the gate is applied.
+
+116
+00:07:12,665 --> 00:07:17,150
+With a gate of one, nothing fades: that is
+plain linear attention.
+
+117
+00:07:17,150 --> 00:07:21,259
+With a gate of zero point six,
+the value shrinks at every
+
+118
+00:07:21,259 --> 00:07:25,800
+step, and after ten tokens only
+zero point six percent is left.
+
+119
+00:07:26,550 --> 00:07:30,510
+Here is the guide's figure, with two more
+gates in between.
+
+120
+00:07:30,510 --> 00:07:34,170
+Each curve shows how much of token one's
+write survives.
+
+121
+00:07:34,170 --> 00:07:37,795
+The grey line at the top is a gate of one,
+flat forever.
+
+122
+00:07:38,545 --> 00:07:41,955
+The orange curve is the gate of zero point
+six.
+
+123
+00:07:41,955 --> 00:07:45,280
+It drops like a stone: a very short
+memory.
+
+124
+00:07:46,030 --> 00:07:48,865
+Gates close to one give long memories.
+
+125
+00:07:48,865 --> 00:07:51,706
+With zero point nine
+eight, about 30 percent
+
+126
+00:07:51,706 --> 00:07:54,900
+of the write is still
+there sixty tokens later.
+
+127
+00:07:54,900 --> 00:07:59,050
+The model learns its gates, so it decides
+how fast to forget.
+
+128
+00:07:59,800 --> 00:08:02,310
+One extreme is worth a test.
+
+129
+00:08:02,310 --> 00:08:05,498
+A gate of zero wipes the
+memory completely, so the
+
+130
+00:08:05,498 --> 00:08:08,845
+layer forgets everything
+before the current token.
+
+131
+00:08:08,845 --> 00:08:11,720
+The project's tests check exactly that.
+
+132
+00:08:12,470 --> 00:08:14,130
+Part four.
+
+133
+00:08:14,130 --> 00:08:17,030
+Fix two: overwrite with the delta rule.
+
+134
+00:08:17,780 --> 00:08:21,690
+The delta rule treats the memory like a
+key value store.
+
+135
+00:08:21,690 --> 00:08:25,696
+Before writing a value under a
+key, it reads what is currently
+
+136
+00:08:25,696 --> 00:08:29,475
+stored under that key, and
+erases a fraction beta of it.
+
+137
+00:08:29,475 --> 00:08:32,135
+Then it writes beta of the new value.
+
+138
+00:08:32,135 --> 00:08:35,921
+Combined with the fading
+gate, this is Gated
+
+139
+00:08:35,921 --> 00:08:39,535
+DeltaNet, used by
+Qwen3-Next and Qwen 3.5.
+
+140
+00:08:40,285 --> 00:08:44,595
+One step has four moves: fade, erase,
+write and read.
+
+141
+00:08:44,595 --> 00:08:47,805
+Start with the memory, which has a fixed
+size.
+
+142
+00:08:47,805 --> 00:08:52,205
+Move one is the fade we already know:
+multiply S by the gate.
+
+143
+00:08:52,955 --> 00:08:55,515
+The erase step is the new part.
+
+144
+00:08:55,515 --> 00:08:59,397
+The key reads what it currently
+holds, that is k transposed
+
+145
+00:08:59,397 --> 00:09:03,175
+times S, and subtracts beta
+times that from the memory.
+
+146
+00:09:03,175 --> 00:09:06,475
+Because keys are normalised
+to length one, this read
+
+147
+00:09:06,475 --> 00:09:08,950
+gives back exactly what the
+key stored.
+
+148
+00:09:09,700 --> 00:09:14,835
+Then the write adds beta times the outer
+product of the key and the new value.
+
+149
+00:09:14,835 --> 00:09:18,470
+Beta is the write strength, between zero
+and one.
+
+150
+00:09:18,470 --> 00:09:21,680
+At one, the old value is fully replaced.
+
+151
+00:09:21,680 --> 00:09:25,480
+And the read is the same as before: the
+query times S.
+
+152
+00:09:26,230 --> 00:09:28,365
+Here is the nicest part.
+
+153
+00:09:28,365 --> 00:09:32,275
+The erase step only touches what is stored
+along this key.
+
+154
+00:09:32,275 --> 00:09:37,060
+Memories stored under other keys, at right
+angles to it, are left alone.
+
+155
+00:09:37,060 --> 00:09:40,172
+Think of a whiteboard where
+each key has its own patch:
+
+156
+00:09:40,172 --> 00:09:43,510
+you wipe and rewrite one patch
+without smudging the others.
+
+157
+00:09:44,260 --> 00:09:45,945
+Part five.
+
+158
+00:09:45,945 --> 00:09:49,070
+Fix three: a separate fade for every row.
+
+159
+00:09:49,820 --> 00:09:53,980
+Gated DeltaNet fades the whole memory by
+one number.
+
+160
+00:09:53,980 --> 00:09:58,556
+Kimi Delta Attention, used in
+Kimi Linear and Kimi K3, uses
+
+161
+00:09:58,556 --> 00:10:03,215
+a vector of fades instead, one
+for each row of the memory.
+
+162
+00:10:03,215 --> 00:10:07,440
+So a useful row can stay sharp, while a
+stale one fades fast.
+
+163
+00:10:08,190 --> 00:10:11,975
+Here the project's code runs it on a tiny
+example.
+
+164
+00:10:11,975 --> 00:10:15,160
+Four rows are written at tokens one to
+four.
+
+165
+00:10:15,160 --> 00:10:19,270
+After that, nothing new is written; the
+rows are only faded.
+
+166
+00:10:19,270 --> 00:10:23,009
+Each row has its own fade:
+one, zero point nine five,
+
+167
+00:10:23,009 --> 00:10:25,780
+zero point eight and zero
+point five.
+
+168
+00:10:25,780 --> 00:10:28,380
+Darker green means a bigger row.
+
+169
+00:10:29,130 --> 00:10:31,365
+The same story as curves.
+
+170
+00:10:31,365 --> 00:10:34,850
+Row zero, with a fade of one, never
+changes.
+
+171
+00:10:34,850 --> 00:10:37,060
+Row one fades slowly.
+
+172
+00:10:37,060 --> 00:10:40,244
+Row three, with a fade of
+one half, keeps only 6
+
+173
+00:10:40,244 --> 00:10:43,920
+percent of its size four
+tokens after it was written.
+
+174
+00:10:43,920 --> 00:10:46,670
+Each row keeps its own forgetting speed.
+
+175
+00:10:47,420 --> 00:10:52,144
+And a test ties it together: give
+every row the same fade, and Kimi
+
+176
+00:10:52,144 --> 00:10:55,670
+Delta Attention reproduces Gated
+DeltaNet exactly.
+
+177
+00:10:56,420 --> 00:10:58,130
+Part six.
+
+178
+00:10:58,130 --> 00:11:00,530
+Mamba-2 is the same machine.
+
+179
+00:11:01,280 --> 00:11:05,400
+Mamba-2 comes from a different
+tradition, state space models,
+
+180
+00:11:05,400 --> 00:11:09,140
+but its update is gated linear
+attention in disguise.
+
+181
+00:11:09,140 --> 00:11:12,467
+The state h is faded by
+e to the power delta t
+
+182
+00:11:12,467 --> 00:11:15,375
+times A, then the input
+is written in.
+
+183
+00:11:15,375 --> 00:11:18,850
+Each token chooses its
+own step size, delta t,
+
+184
+00:11:18,850 --> 00:11:22,325
+and A is negative, so
+the state always decays.
+
+185
+00:11:23,075 --> 00:11:26,260
+Line the names up, and they match one to
+one.
+
+186
+00:11:26,260 --> 00:11:29,295
+C, how the state is read, is the query.
+
+187
+00:11:29,295 --> 00:11:33,530
+Delta t times B, where the input is
+written, is the key.
+
+188
+00:11:33,530 --> 00:11:36,815
+The input x, what gets written, is the
+value.
+
+189
+00:11:36,815 --> 00:11:42,415
+And e to the delta t times A, how much old
+state survives, is the fade gate.
+
+190
+00:11:43,165 --> 00:11:48,450
+Run both on the same random inputs, and
+the outputs are exactly the same.
+
+191
+00:11:48,450 --> 00:11:51,260
+The interesting part is selectivity.
+
+192
+00:11:51,260 --> 00:11:55,370
+A big step makes the fade small,
+so the past is forgotten, and
+
+193
+00:11:55,370 --> 00:11:58,845
+the write large, so this input
+is taken seriously.
+
+194
+00:11:58,845 --> 00:12:02,445
+A tiny step keeps the state and ignores
+the input.
+
+195
+00:12:03,195 --> 00:12:06,130
+Here is the whole family on one slide.
+
+196
+00:12:06,130 --> 00:12:08,565
+Linear attention only adds.
+
+197
+00:12:08,565 --> 00:12:13,950
+Gated linear attention and Mamba-2 fade,
+as in Nemotron 3 Ultra.
+
+198
+00:12:13,950 --> 00:12:18,535
+Gated DeltaNet overwrites and fades, as in
+the Qwen models.
+
+199
+00:12:18,535 --> 00:12:22,235
+And Kimi Delta Attention fades each row on
+its own.
+
+200
+00:12:22,985 --> 00:12:24,720
+Part seven.
+
+201
+00:12:24,720 --> 00:12:29,420
+Hybrids: mostly linear layers, plus a few
+full-attention layers.
+
+202
+00:12:30,170 --> 00:12:33,286
+Pure linear attention
+blurs details, and pure
+
+203
+00:12:33,286 --> 00:12:36,355
+full attention pays an
+ever growing cache.
+
+204
+00:12:36,355 --> 00:12:41,080
+Teams found a mix beats both: most
+layers use a fixed-size memory, and
+
+205
+00:12:41,080 --> 00:12:45,805
+every few layers, a full-attention
+layer can look anything up exactly.
+
+206
+00:12:46,555 --> 00:12:48,640
+Here are the recipes.
+
+207
+00:12:48,640 --> 00:12:52,489
+Green squares are fixed-size
+layers, purple ones are full
+
+208
+00:12:52,489 --> 00:12:55,350
+attention, for the first
+sixteen layers.
+
+209
+00:12:55,350 --> 00:12:58,446
+Kimi Linear and Kimi
+K3 use three Kimi
+
+210
+00:12:58,446 --> 00:13:02,110
+Delta Attention layers
+for every MLA layer.
+
+211
+00:13:02,110 --> 00:13:08,960
+Qwen3-Next and Qwen 3.5 use three Gated
+DeltaNet layers for every full one.
+
+212
+00:13:09,710 --> 00:13:16,545
+Nemotron 3 Ultra uses 48 Mamba-2 layers
+plus 12 attention layers, four to one.
+
+213
+00:13:16,545 --> 00:13:22,020
+And MiniMax M1 went further, with seven
+linear layers for every full one.
+
+214
+00:13:22,770 --> 00:13:24,630
+Then a plot twist.
+
+215
+00:13:24,630 --> 00:13:29,815
+MiniMax M2 went back to full attention in
+all 62 layers.
+
+216
+00:13:29,815 --> 00:13:34,030
+The reasons given were weaker
+multi-hop reasoning, sensitivity
+
+217
+00:13:34,030 --> 00:13:37,250
+to numerical precision, and
+immature tooling.
+
+218
+00:13:37,250 --> 00:13:40,250
+So a hybrid is a trade, not a free lunch.
+
+219
+00:13:41,000 --> 00:13:43,910
+Now, what does a hybrid do to memory?
+
+220
+00:13:43,910 --> 00:13:49,595
+Take a 32 layer model, with Sam's
+per-layer cache size for every full layer.
+
+221
+00:13:49,595 --> 00:13:53,605
+Each bar is one layer's memory for one
+conversation.
+
+222
+00:13:53,605 --> 00:13:57,124
+As the conversation grows,
+every full layer climbs,
+
+223
+00:13:57,124 --> 00:14:00,940
+while the linear layers stay
+flat at 1 mebibyte each.
+
+224
+00:14:00,940 --> 00:14:04,415
+With three to one, only a quarter of the
+bars grow.
+
+225
+00:14:05,165 --> 00:14:07,775
+The guide's figure plots the totals.
+
+226
+00:14:07,775 --> 00:14:11,438
+At a million tokens, all
+full attention needs
+
+227
+00:14:11,438 --> 00:14:14,610
+about 131 gigabytes per
+conversation.
+
+228
+00:14:14,610 --> 00:14:19,370
+Three to one needs about 33, and seven to
+one about 16.
+
+229
+00:14:19,370 --> 00:14:24,695
+That is a cut of about 75 percent for
+three to one, and the tests confirm it.
+
+230
+00:14:25,445 --> 00:14:28,380
+These savings show up in real models.
+
+231
+00:14:28,380 --> 00:14:33,827
+According to the published claims,
+Kimi Linear and Kimi K3 get up to 75
+
+232
+00:14:33,827 --> 00:14:39,580
+percent less KV cache, and up to six
+times faster decoding at long context.
+
+233
+00:14:40,330 --> 00:14:42,165
+Let us recap.
+
+234
+00:14:42,165 --> 00:14:47,687
+Drop the softmax, and attention becomes
+one fixed-size memory: each token adds the
+
+235
+00:14:47,687 --> 00:14:53,100
+outer product of its key and value, and
+reading is one product with the query.
+
+236
+00:14:53,100 --> 00:14:57,528
+Adding alone gets muddy, so gates
+fade, the delta rule overwrites,
+
+237
+00:14:57,528 --> 00:15:01,110
+and Kimi Delta Attention fades
+each row on its own.
+
+238
+00:15:01,110 --> 00:15:04,820
+Mamba-2 is the same machine under
+different names.
+
+239
+00:15:04,820 --> 00:15:09,170
+And hybrids cut long-context memory by
+about three quarters.
+
+240
+00:15:09,920 --> 00:15:12,803
+Next time, we keep full
+attention, but each
+
+241
+00:15:12,803 --> 00:15:15,980
+token reads only a few
+of the earlier tokens.
+
+242
+00:15:15,980 --> 00:15:22,415
+Episode nine is sparse attention: DSA,
+block sparse attention, and DeepSeek V4.
+
+243
+00:15:22,415 --> 00:15:23,965
+See you there.

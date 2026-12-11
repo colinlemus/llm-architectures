@@ -1,0 +1,1027 @@
+1
+00:00:00,250 --> 00:00:05,360
+Welcome to episode eleven of LLM
+Architectures, Step by Step.
+
+2
+00:00:05,360 --> 00:00:08,295
+Last time we met Mixture of Experts.
+
+3
+00:00:08,295 --> 00:00:13,345
+Today we make those experts better,
+with four upgrades that turn the
+
+4
+00:00:13,345 --> 00:00:18,470
+basic recipe into the one behind
+models like DeepSeek V3 and Kimi K3.
+
+5
+00:00:19,220 --> 00:00:21,080
+Here is the plan.
+
+6
+00:00:21,080 --> 00:00:26,215
+First, fine-grained experts: cut each
+expert into smaller pieces.
+
+7
+00:00:26,215 --> 00:00:30,750
+Second, the shared expert, a front desk
+that every token visits.
+
+8
+00:00:30,750 --> 00:00:35,950
+Third, load balancing, so that no expert
+is overworked while others sit idle.
+
+9
+00:00:36,700 --> 00:00:41,760
+Fourth, zero experts, which let easy
+tokens skip the math entirely.
+
+10
+00:00:41,760 --> 00:00:46,310
+And finally, the trend that all of this
+created across the newest models.
+
+11
+00:00:47,060 --> 00:00:49,295
+First, a quick look back.
+
+12
+00:00:49,295 --> 00:00:54,211
+In episode ten, we replaced the
+one big MLP with many expert
+
+13
+00:00:54,211 --> 00:00:59,205
+MLPs, and a router that sends
+each token to only k of them.
+
+14
+00:00:59,205 --> 00:01:02,928
+That split two budgets apart:
+total parameters decide
+
+15
+00:01:02,928 --> 00:01:06,740
+weight memory, and active
+parameters decide compute.
+
+16
+00:01:06,740 --> 00:01:10,176
+Mixtral holds 46.7
+billion weights, but
+
+17
+00:01:10,176 --> 00:01:14,125
+each token computes
+with only 12.9 billion.
+
+18
+00:01:14,125 --> 00:01:17,345
+And from episode zero,
+remember that compute per
+
+19
+00:01:17,345 --> 00:01:20,700
+token is about two FLOPs
+per weight actually used.
+
+20
+00:01:21,450 --> 00:01:23,060
+Part one.
+
+21
+00:01:23,060 --> 00:01:27,785
+Fine-grained experts, from DeepSeekMoE in
+2024.
+
+22
+00:01:28,535 --> 00:01:34,095
+With only eight big experts, each one has
+to cover a mix of unrelated knowledge.
+
+23
+00:01:34,095 --> 00:01:36,905
+The guide calls this knowledge hybridity.
+
+24
+00:01:36,905 --> 00:01:39,590
+Picture a kitchen with just eight cooks.
+
+25
+00:01:39,590 --> 00:01:42,986
+Each one has to handle
+pastry, sauces and grilling,
+
+26
+00:01:42,986 --> 00:01:46,115
+so nobody gets really good
+at any single thing.
+
+27
+00:01:46,865 --> 00:01:49,800
+DeepSeekMoE's fix is simple.
+
+28
+00:01:49,800 --> 00:01:54,760
+Cut every expert into m smaller ones, and
+pick m times as many.
+
+29
+00:01:54,760 --> 00:01:57,549
+Each small expert holds
+one over m of the
+
+30
+00:01:57,549 --> 00:02:00,770
+weights, and we pick m
+times as many of them.
+
+31
+00:02:00,770 --> 00:02:04,345
+So the compute per token stays exactly the
+same.
+
+32
+00:02:05,095 --> 00:02:10,230
+On the left is the original layout: eight
+experts, and the router picks two.
+
+33
+00:02:10,230 --> 00:02:13,090
+How many different pairs could a token
+get?
+
+34
+00:02:13,090 --> 00:02:16,790
+Eight choose two, which is just 28
+combinations.
+
+35
+00:02:17,540 --> 00:02:20,845
+On the right, the same
+weights are cut into 64
+
+36
+00:02:20,845 --> 00:02:23,950
+smaller experts, and
+the router picks 16.
+
+37
+00:02:23,950 --> 00:02:29,410
+The shaded area is the same on both sides,
+so the compute per token is the same.
+
+38
+00:02:29,410 --> 00:02:34,385
+But the number of combinations is now
+about 489 trillion.
+
+39
+00:02:35,135 --> 00:02:38,045
+Watch the count grow as we cut finer.
+
+40
+00:02:38,045 --> 00:02:42,017
+Cut each expert in two: 16
+experts, pick 4, and there are
+
+41
+00:02:42,017 --> 00:02:45,730
+one thousand eight hundred and
+twenty combinations.
+
+42
+00:02:45,730 --> 00:02:50,815
+Cut in four: 32 experts, pick 8, about
+10.5 million.
+
+43
+00:02:50,815 --> 00:02:55,575
+Cut in eight, and the counter climbs to
+about 489 trillion.
+
+44
+00:02:55,575 --> 00:03:00,275
+The compute never changed; only the number
+of ways to mix knowledge did.
+
+45
+00:03:01,025 --> 00:03:02,835
+Why does that help?
+
+46
+00:03:02,835 --> 00:03:07,787
+With so many possible teams, each small
+expert can afford to focus on a narrow
+
+47
+00:03:07,787 --> 00:03:12,645
+kind of knowledge, and the router
+assembles the right team for each token.
+
+48
+00:03:12,645 --> 00:03:16,136
+Instead of eight all-round
+cooks, the kitchen now has
+
+49
+00:03:16,136 --> 00:03:19,495
+many specialists, and every
+dish gets its own crew.
+
+50
+00:03:20,245 --> 00:03:22,955
+The project's tests check this count.
+
+51
+00:03:22,955 --> 00:03:28,825
+The test called fine grained experts give
+vastly more combinations compares 28 for
+
+52
+00:03:28,825 --> 00:03:33,980
+the old layout with about 4.9 times ten
+to the fourteen for the new one.
+
+53
+00:03:34,730 --> 00:03:37,365
+The industry ran with this idea.
+
+54
+00:03:37,365 --> 00:03:40,275
+Mixtral used 8 experts per layer.
+
+55
+00:03:40,275 --> 00:03:51,860
+DeepSeek V3 uses 256, Kimi K2 384, Qwen
+3.5 512, and Kimi K3 896.
+
+56
+00:03:51,860 --> 00:03:55,235
+These are the counts as reported for each
+model.
+
+57
+00:03:55,985 --> 00:04:00,745
+From 8 to 896 is a factor of 112.
+
+58
+00:04:00,745 --> 00:04:05,102
+Each of those experts is
+small, and each token still
+
+59
+00:04:05,102 --> 00:04:10,045
+visits only a handful of them:
+Kimi K3 picks 16 of its 896.
+
+60
+00:04:10,795 --> 00:04:12,480
+Part two.
+
+61
+00:04:12,480 --> 00:04:16,430
+The shared expert: a front desk that every
+token visits.
+
+62
+00:04:17,180 --> 00:04:20,265
+Some knowledge is needed by every token.
+
+63
+00:04:20,265 --> 00:04:22,900
+Grammar is the classic example.
+
+64
+00:04:22,900 --> 00:04:26,693
+With routed experts only, that
+common knowledge would have to
+
+65
+00:04:26,693 --> 00:04:30,460
+be learned again and again,
+inside many different experts.
+
+66
+00:04:30,460 --> 00:04:34,135
+That wastes weights, and it gets in the
+way of specialising.
+
+67
+00:04:34,885 --> 00:04:36,795
+Think of a hospital.
+
+68
+00:04:36,795 --> 00:04:39,999
+Every patient first stops
+at the front desk, which
+
+69
+00:04:39,999 --> 00:04:42,530
+handles the paperwork
+everyone needs.
+
+70
+00:04:42,530 --> 00:04:46,340
+Then they are sent on to the specialists
+they actually need.
+
+71
+00:04:46,340 --> 00:04:48,790
+The shared expert is that front desk.
+
+72
+00:04:49,540 --> 00:04:52,875
+Here is DeepSeek V3's MoE layer.
+
+73
+00:04:52,875 --> 00:04:56,575
+Every token travels down two paths at the
+same time.
+
+74
+00:04:57,325 --> 00:04:59,760
+On top, the shared expert.
+
+75
+00:04:59,760 --> 00:05:03,945
+Every token always visits it, with no
+router involved.
+
+76
+00:05:03,945 --> 00:05:07,095
+It holds the common knowledge once, for
+everyone.
+
+77
+00:05:07,845 --> 00:05:09,705
+Below, the router.
+
+78
+00:05:09,705 --> 00:05:15,349
+DeepSeek V3 scores its experts with
+a sigmoid plus a bias, which we will
+
+79
+00:05:15,349 --> 00:05:20,840
+meet in part three, and keeps the
+top 8 of 256 small routed experts.
+
+80
+00:05:20,840 --> 00:05:24,190
+These handle everything specific to this
+token.
+
+81
+00:05:24,940 --> 00:05:27,425
+Finally, the two paths meet.
+
+82
+00:05:27,425 --> 00:05:33,060
+The shared expert's output is added to the
+weighted outputs of the 8 routed experts.
+
+83
+00:05:33,060 --> 00:05:35,135
+One sum, one output.
+
+84
+00:05:35,885 --> 00:05:40,560
+Put together, DeepSeek V3
+has 256 routed experts plus
+
+85
+00:05:40,560 --> 00:05:45,059
+one shared, picks 8 per
+token, and ends up with 671
+
+86
+00:05:45,059 --> 00:05:50,070
+billion parameters in total
+but only 37 billion active.
+
+87
+00:05:50,070 --> 00:05:54,180
+That is about one weight in 18 doing work
+for each token.
+
+88
+00:05:54,180 --> 00:05:58,854
+The guide also reports that an
+early 16 billion parameter
+
+89
+00:05:58,854 --> 00:06:04,430
+DeepSeekMoE matched Llama 2 7B with
+about 40 percent of the compute.
+
+90
+00:06:05,180 --> 00:06:07,665
+The tests check the front desk too.
+
+91
+00:06:07,665 --> 00:06:12,575
+Every token gets exactly two routed calls
+plus one shared call.
+
+92
+00:06:12,575 --> 00:06:17,500
+And removing the shared expert subtracts
+exactly its output, nothing more.
+
+93
+00:06:18,250 --> 00:06:19,935
+Part three.
+
+94
+00:06:19,935 --> 00:06:23,485
+Load balancing, or how to avoid routing
+collapse.
+
+95
+00:06:24,235 --> 00:06:26,145
+Here is the danger.
+
+96
+00:06:26,145 --> 00:06:30,355
+Early in training, a few experts happen to
+be slightly better.
+
+97
+00:06:30,355 --> 00:06:32,965
+So the router sends them more tokens.
+
+98
+00:06:32,965 --> 00:06:35,850
+So they train more, and get better still.
+
+99
+00:06:35,850 --> 00:06:38,050
+It is a rich get richer loop.
+
+100
+00:06:38,800 --> 00:06:42,038
+Soon a handful of experts
+do all the work, while
+
+101
+00:06:42,038 --> 00:06:45,435
+the rest, and the GPUs
+that hold them, sit idle.
+
+102
+00:06:45,435 --> 00:06:50,035
+We paid memory for every expert, but only
+a few of them earn their keep.
+
+103
+00:06:50,785 --> 00:06:53,970
+The classic fix comes from the Switch
+Transformer.
+
+104
+00:06:53,970 --> 00:06:58,755
+Add an extra penalty to the training loss,
+called the auxiliary loss.
+
+105
+00:06:58,755 --> 00:07:02,102
+For each expert i, f i is
+the share of picks it
+
+106
+00:07:02,102 --> 00:07:05,965
+received, and P i is its
+average router probability.
+
+107
+00:07:05,965 --> 00:07:10,415
+Multiply them, add over all N experts, and
+multiply by N.
+
+108
+00:07:11,165 --> 00:07:13,650
+Let us check it with 8 experts.
+
+109
+00:07:13,650 --> 00:07:18,585
+If routing is perfectly balanced, every f
+and every P is one eighth.
+
+110
+00:07:18,585 --> 00:07:22,870
+Eight times eight times one sixty-fourth
+gives exactly 1.
+
+111
+00:07:22,870 --> 00:07:25,984
+If one expert takes
+everything, its f and P
+
+112
+00:07:25,984 --> 00:07:29,330
+are both one, and the
+loss is 8, which is N.
+
+113
+00:07:29,330 --> 00:07:32,605
+So the penalty is smallest when the load
+is even.
+
+114
+00:07:33,355 --> 00:07:35,165
+There is a catch.
+
+115
+00:07:35,165 --> 00:07:38,389
+This extra loss pulls the
+model away from its real
+
+116
+00:07:38,389 --> 00:07:41,450
+job, which is predicting
+the next token well.
+
+117
+00:07:41,450 --> 00:07:46,725
+The tests confirm the two endpoints: one
+when balanced, and large when collapsed.
+
+118
+00:07:47,475 --> 00:07:52,310
+DeepSeek V3 found a way to balance without
+any extra loss.
+
+119
+00:07:52,310 --> 00:07:55,595
+Give every expert a bias, a single number.
+
+120
+00:07:55,595 --> 00:08:00,280
+The bias is added to the expert's score
+only when choosing the top k.
+
+121
+00:08:00,280 --> 00:08:04,063
+After each batch, nudge the
+bias of overloaded experts
+
+122
+00:08:04,063 --> 00:08:07,705
+down, and of idle experts
+up, by a small fixed step.
+
+123
+00:08:08,455 --> 00:08:10,290
+Step by step.
+
+124
+00:08:10,290 --> 00:08:12,945
+First, score: each
+expert's score is a
+
+125
+00:08:12,945 --> 00:08:16,250
+sigmoid of the token
+times the router matrix.
+
+126
+00:08:16,250 --> 00:08:19,760
+Second, choose the top k by score plus
+bias.
+
+127
+00:08:19,760 --> 00:08:22,185
+The bias only affects this choice.
+
+128
+00:08:22,935 --> 00:08:25,899
+Third, weight the chosen
+experts by their raw
+
+129
+00:08:25,899 --> 00:08:29,220
+scores, divided by the
+sum of the chosen scores.
+
+130
+00:08:29,220 --> 00:08:31,555
+There is no bias in this step.
+
+131
+00:08:31,555 --> 00:08:36,180
+So the bias changes who is picked, but
+never how much their outputs count.
+
+132
+00:08:36,930 --> 00:08:38,715
+Fourth, nudge.
+
+133
+00:08:38,715 --> 00:08:42,920
+After the batch, each bias moves
+by a small step called gamma: up
+
+134
+00:08:42,920 --> 00:08:47,350
+if the expert got less than the
+average load, down if it got more.
+
+135
+00:08:47,350 --> 00:08:50,225
+It works like a thermostat for each
+expert.
+
+136
+00:08:50,975 --> 00:08:54,860
+Now the guide's simulation, the same one
+the test runs.
+
+137
+00:08:54,860 --> 00:08:58,145
+The router strongly favours experts one
+and two.
+
+138
+00:08:58,145 --> 00:09:02,961
+With the bias at zero, those two get
+about 2.8 times their fair share,
+
+139
+00:09:02,961 --> 00:09:07,020
+and the busiest expert carries 2.88
+times the average load.
+
+140
+00:09:07,770 --> 00:09:11,130
+Watch the bias at work, one batch at a
+time.
+
+141
+00:09:11,130 --> 00:09:15,315
+Experts one and two are overloaded, so
+their bias drops.
+
+142
+00:09:15,315 --> 00:09:17,725
+The idle experts get a lift.
+
+143
+00:09:17,725 --> 00:09:21,129
+Within about 15 batches the
+bars have nearly levelled
+
+144
+00:09:21,129 --> 00:09:24,885
+out, and from then on they
+hover around the dashed line.
+
+145
+00:09:24,885 --> 00:09:27,660
+Then we fast forward to the end of the
+run.
+
+146
+00:09:28,410 --> 00:09:32,854
+After 400 nudges, measured on a
+fresh batch of four thousand and
+
+147
+00:09:32,854 --> 00:09:37,320
+ninety six tokens, every expert
+sits close to the dashed line.
+
+148
+00:09:37,320 --> 00:09:41,920
+The imbalance has dropped from 2.88 to
+1.05.
+
+149
+00:09:42,670 --> 00:09:46,080
+The right panel tracks the imbalance batch
+by batch.
+
+150
+00:09:46,080 --> 00:09:50,847
+It falls fast in the first few dozen
+steps, then wobbles just above one
+
+151
+00:09:50,847 --> 00:09:55,480
+for the rest of the run, because
+each batch is a small random sample.
+
+152
+00:09:56,230 --> 00:10:00,590
+DeepSeek found better models and better
+balance with this method.
+
+153
+00:10:00,590 --> 00:10:05,950
+It is now used by DeepSeek, Kimi, GLM,
+MiniMax and StepFun.
+
+154
+00:10:05,950 --> 00:10:10,344
+Two tests pin it down: the bias
+changes who is picked but never how
+
+155
+00:10:10,344 --> 00:10:14,475
+much they count, and the balancing
+evens out a lopsided router.
+
+156
+00:10:15,225 --> 00:10:16,885
+Part four.
+
+157
+00:10:16,885 --> 00:10:19,985
+Zero experts, from Meituan's LongCat.
+
+158
+00:10:20,735 --> 00:10:25,245
+A comma does not need the same math as a
+hard technical word.
+
+159
+00:10:25,245 --> 00:10:31,055
+Yet in a normal MoE layer, every token
+pays for exactly k experts.
+
+160
+00:10:31,055 --> 00:10:39,705
+LongCat 2.5 changes that by adding 128
+zero experts beside its 768 real ones.
+
+161
+00:10:40,455 --> 00:10:43,290
+A zero expert has no weights at all.
+
+162
+00:10:43,290 --> 00:10:46,325
+It simply hands the token back unchanged.
+
+163
+00:10:46,325 --> 00:10:49,385
+So it costs no compute and no memory.
+
+164
+00:10:49,385 --> 00:10:54,335
+The router learns to send easy tokens
+there, so easy tokens spend less.
+
+165
+00:10:55,085 --> 00:10:59,111
+Here is a small example run
+through the project's code: four
+
+166
+00:10:59,111 --> 00:11:03,095
+real experts, two zero experts,
+and each token picks two.
+
+167
+00:11:03,095 --> 00:11:06,105
+The first word goes to two real experts.
+
+168
+00:11:06,105 --> 00:11:10,140
+The comma gets one real expert and one
+zero expert.
+
+169
+00:11:10,140 --> 00:11:15,425
+The second the picks two zero experts, so
+it skips the expert math entirely.
+
+170
+00:11:15,425 --> 00:11:18,850
+Watch the compute meter fall behind the
+plain layer.
+
+171
+00:11:19,600 --> 00:11:22,010
+Here is the tally as a chart.
+
+172
+00:11:22,010 --> 00:11:26,920
+Real expert calls per token: two, one,
+zero, two, zero, one.
+
+173
+00:11:26,920 --> 00:11:32,555
+That is 6 calls instead of 12, so 50% of
+the expert math was skipped.
+
+174
+00:11:32,555 --> 00:11:36,380
+The hard word, eigenvalue, still gets two
+full experts.
+
+175
+00:11:37,130 --> 00:11:39,804
+The routing here was
+made by hand for the
+
+176
+00:11:39,804 --> 00:11:42,965
+example; in a real model
+the router learns it.
+
+177
+00:11:42,965 --> 00:11:46,225
+And the tokens with zero calls are not
+lost.
+
+178
+00:11:46,225 --> 00:11:51,310
+A zero expert returns its input, so the
+token passes through unchanged.
+
+179
+00:11:51,310 --> 00:11:54,033
+The test called zero
+experts return the
+
+180
+00:11:54,033 --> 00:11:57,035
+token and cost no math
+checks exactly this.
+
+181
+00:11:57,785 --> 00:12:00,670
+This makes compute per token variable.
+
+182
+00:12:00,670 --> 00:12:06,720
+LongCat Flash, with 560 billion
+parameters, activates between
+
+183
+00:12:06,720 --> 00:12:12,770
+18.6 and 31.3 billion per token,
+about 27 billion on average.
+
+184
+00:12:13,520 --> 00:12:15,205
+Part five.
+
+185
+00:12:15,205 --> 00:12:16,655
+The trend.
+
+186
+00:12:17,405 --> 00:12:19,240
+Let us zoom out.
+
+187
+00:12:19,240 --> 00:12:22,416
+This chart plots total
+parameters across, and
+
+188
+00:12:22,416 --> 00:12:26,175
+active parameters per token
+up, both on log scales.
+
+189
+00:12:26,175 --> 00:12:30,300
+The dashed line is a dense model, where
+active equals total.
+
+190
+00:12:31,050 --> 00:12:36,110
+Llama 3.1 8B and Gemma 4 sit right on the
+dashed line.
+
+191
+00:12:36,110 --> 00:12:39,785
+They are dense, so every weight works for
+every token.
+
+192
+00:12:40,535 --> 00:12:47,470
+Mixtral stepped off the line: 46.7 billion
+total, 12.9 billion active.
+
+193
+00:12:47,470 --> 00:12:51,695
+That is about one weight in 3.6 working
+for each token.
+
+194
+00:12:52,445 --> 00:12:55,155
+Then the frontier moved far to the right.
+
+195
+00:12:55,155 --> 00:12:59,042
+DeepSeek V3, DeepSeek
+V4 Pro and Kimi K3 hug
+
+196
+00:12:59,042 --> 00:13:03,265
+the dotted line, which
+marks one weight in 27.
+
+197
+00:13:03,265 --> 00:13:10,165
+Kimi K3 holds 2.8 trillion parameters, but
+uses only 104 billion per token.
+
+198
+00:13:10,915 --> 00:13:12,800
+Here are the numbers.
+
+199
+00:13:12,800 --> 00:13:16,868
+From Mixtral to Kimi K3,
+total parameters grew
+
+200
+00:13:16,868 --> 00:13:21,185
+about 60 fold, from 47
+billion to 2.8 trillion.
+
+201
+00:13:21,185 --> 00:13:27,970
+Active parameters grew only about 8 fold,
+from about 13 billion to 104 billion.
+
+202
+00:13:27,970 --> 00:13:32,745
+Many models now use about one weight in 20
+to 30 per token.
+
+203
+00:13:33,495 --> 00:13:37,256
+This is the trade from episode
+ten, pushed to the limit:
+
+204
+00:13:37,256 --> 00:13:41,580
+memory grows enormously, while
+compute per token grows slowly.
+
+205
+00:13:41,580 --> 00:13:44,771
+Fine-grained, shared,
+balanced and zero experts
+
+206
+00:13:44,771 --> 00:13:48,030
+are the parts these giant
+models are built from.
+
+207
+00:13:48,780 --> 00:13:50,615
+Let us recap.
+
+208
+00:13:50,615 --> 00:13:54,590
+Fine-grained experts cut each
+expert into smaller ones and
+
+209
+00:13:54,590 --> 00:13:58,725
+pick more of them: same compute,
+vastly more combinations.
+
+210
+00:13:58,725 --> 00:14:04,210
+A shared expert holds common knowledge
+once, so routed experts can specialise.
+
+211
+00:14:04,210 --> 00:14:07,937
+DeepSeek V3's bias balances
+the load without an extra
+
+212
+00:14:07,937 --> 00:14:12,245
+loss, changing who is picked
+but never how much they count.
+
+213
+00:14:12,245 --> 00:14:15,670
+And zero experts let easy tokens skip the
+math.
+
+214
+00:14:16,420 --> 00:14:20,205
+So far we have reworked attention and the
+MLP.
+
+215
+00:14:20,205 --> 00:14:26,640
+Next time we rewire the residual stream
+itself, with mHC and attention residuals.
+
+216
+00:14:26,640 --> 00:14:28,765
+See you in episode twelve.

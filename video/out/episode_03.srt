@@ -1,0 +1,1145 @@
+1
+00:00:00,250 --> 00:00:04,460
+Welcome back to LLM Architectures, Step by
+Step.
+
+2
+00:00:04,460 --> 00:00:07,520
+This is episode three: better parts.
+
+3
+00:00:07,520 --> 00:00:12,650
+Between GPT-2 in 2019 and the
+Llama models of 2023 onward,
+
+4
+00:00:12,650 --> 00:00:17,055
+almost every lab made the
+same four small swaps.
+
+5
+00:00:17,055 --> 00:00:21,080
+Each one is simply a better version of a
+part we already know.
+
+6
+00:00:21,830 --> 00:00:23,690
+Here is the plan.
+
+7
+00:00:23,690 --> 00:00:29,300
+Why attention needs positions, and how
+RoPE replaced GPT-2's learned table.
+
+8
+00:00:29,300 --> 00:00:34,010
+How Llama 3.1 stretches RoPE, and why some
+layers skip it.
+
+9
+00:00:34,010 --> 00:00:37,020
+Then RMSNorm and QK-Norm.
+
+10
+00:00:37,020 --> 00:00:40,595
+And finally SwiGLU, and the end of the
+biases.
+
+11
+00:00:41,345 --> 00:00:43,580
+First, a quick look back.
+
+12
+00:00:43,580 --> 00:00:47,540
+Episode zero showed that a dot product is
+a match score.
+
+13
+00:00:47,540 --> 00:00:52,330
+Episode one built the GPT-2
+block, with learned positions at
+
+14
+00:00:52,330 --> 00:00:57,200
+the entrance, a LayerNorm before
+each half, and a GELU MLP.
+
+15
+00:00:57,200 --> 00:01:00,000
+Today we upgrade exactly those parts.
+
+16
+00:01:00,750 --> 00:01:03,685
+Here is the whole chapter in one table.
+
+17
+00:01:03,685 --> 00:01:09,020
+GPT-2 learns a position table and adds it
+once, at the entrance.
+
+18
+00:01:09,020 --> 00:01:12,797
+Llama-style models use RoPE
+inside every layer, because it
+
+19
+00:01:12,797 --> 00:01:16,770
+works past the training length
+and encodes relative distance.
+
+20
+00:01:17,520 --> 00:01:20,839
+LayerNorm becomes
+RMSNorm, sometimes with
+
+21
+00:01:20,839 --> 00:01:24,480
+QK-Norm, for cheaper
+and steadier training.
+
+22
+00:01:24,480 --> 00:01:29,715
+The MLP gains a third matrix, so each
+token gates its own features.
+
+23
+00:01:29,715 --> 00:01:31,765
+And the biases are gone.
+
+24
+00:01:32,515 --> 00:01:34,125
+Part one.
+
+25
+00:01:34,125 --> 00:01:37,450
+The problem: attention cannot see word
+order.
+
+26
+00:01:38,200 --> 00:01:40,885
+Look at the attention recipe again.
+
+27
+00:01:40,885 --> 00:01:46,420
+Scores are dot products between rows, and
+the output is a weighted mix of rows.
+
+28
+00:01:46,420 --> 00:01:49,670
+Nothing in it says where a row sits in the
+sentence.
+
+29
+00:01:50,420 --> 00:01:56,555
+Let us test it with three words: dog bites
+man, with no positions and no causal mask.
+
+30
+00:01:56,555 --> 00:01:59,715
+Now swap to man bites dog, and watch.
+
+31
+00:01:59,715 --> 00:02:04,040
+Every output row travels with its word and
+arrives unchanged.
+
+32
+00:02:04,790 --> 00:02:10,125
+Now the same swap with positions added,
+using RoPE, which we meet in a moment.
+
+33
+00:02:10,125 --> 00:02:14,760
+This time, as the words move to new
+places, their outputs change.
+
+34
+00:02:14,760 --> 00:02:18,885
+Dog at the start and dog at the end are no
+longer the same thing.
+
+35
+00:02:19,635 --> 00:02:21,820
+Here is the guide's figure.
+
+36
+00:02:21,820 --> 00:02:26,380
+On the left, without positions, find the
+dog row in each sentence.
+
+37
+00:02:26,380 --> 00:02:29,602
+They are identical, cell
+for cell, although dog is
+
+38
+00:02:29,602 --> 00:02:32,630
+the subject in one and
+the object in the other.
+
+39
+00:02:33,380 --> 00:02:36,440
+On the right, with RoPE, the dog rows
+differ.
+
+40
+00:02:36,440 --> 00:02:41,490
+Without positions, both sentences give
+exactly the same three vectors.
+
+41
+00:02:42,240 --> 00:02:45,957
+The tests pin this down:
+permuting the input permutes the
+
+42
+00:02:45,957 --> 00:02:49,740
+output, row for row, and RoPE
+breaks this order blindness.
+
+43
+00:02:50,490 --> 00:02:52,175
+Part two.
+
+44
+00:02:52,175 --> 00:02:56,150
+GPT-2's answer: a learned table of
+positions.
+
+45
+00:02:56,900 --> 00:02:59,485
+GPT-2's fix is simple.
+
+46
+00:02:59,485 --> 00:03:02,311
+It learns one extra
+vector per position and
+
+47
+00:03:02,311 --> 00:03:05,495
+adds it to the token's
+vector at the entrance.
+
+48
+00:03:05,495 --> 00:03:10,920
+Token zero gets row zero of the table,
+token one gets row one, and so on.
+
+49
+00:03:11,670 --> 00:03:14,180
+It works, but it has a hard wall.
+
+50
+00:03:14,180 --> 00:03:17,715
+The table has one thousand and twenty four
+rows.
+
+51
+00:03:17,715 --> 00:03:20,535
+There is no vector for
+the next position, so
+
+52
+00:03:20,535 --> 00:03:23,290
+the model simply cannot
+read a longer text.
+
+53
+00:03:24,040 --> 00:03:27,207
+A test checks that wall
+directly: asking for one
+
+54
+00:03:27,207 --> 00:03:30,440
+more position than the
+table has raises an error.
+
+55
+00:03:31,190 --> 00:03:33,625
+There is a subtler problem too.
+
+56
+00:03:33,625 --> 00:03:38,510
+The table encodes absolute position: I am
+word number five hundred.
+
+57
+00:03:38,510 --> 00:03:43,510
+But language mostly cares about relative
+position: the word two before me.
+
+58
+00:03:44,260 --> 00:03:45,945
+Part three.
+
+59
+00:03:45,945 --> 00:03:49,320
+RoPE: rotate queries and keys by their
+position.
+
+60
+00:03:50,070 --> 00:03:55,405
+Rotary position embedding, RoPE for short,
+leaves the token's vector alone.
+
+61
+00:03:55,405 --> 00:03:58,800
+Instead, inside every
+attention layer, it rotates
+
+62
+00:03:58,800 --> 00:04:02,840
+each query and key by an angle
+that grows with position.
+
+63
+00:04:02,840 --> 00:04:07,190
+Think of a clock: the later the token, the
+further its hands have turned.
+
+64
+00:04:07,940 --> 00:04:10,475
+Step one: pair up the numbers.
+
+65
+00:04:10,475 --> 00:04:15,310
+Number i of a query is paired with number
+i plus half the head size.
+
+66
+00:04:15,310 --> 00:04:18,135
+Each pair is a little two dimensional
+arrow.
+
+67
+00:04:18,885 --> 00:04:21,595
+Step two: give each pair a speed.
+
+68
+00:04:21,595 --> 00:04:25,658
+With the original base of ten
+thousand, pair zero turns about
+
+69
+00:04:25,658 --> 00:04:29,920
+one radian per token, and later
+pairs turn more and more slowly.
+
+70
+00:04:30,670 --> 00:04:32,830
+Step three: rotate.
+
+71
+00:04:32,830 --> 00:04:37,065
+At position m, each pair turns by m times
+its speed.
+
+72
+00:04:37,065 --> 00:04:41,465
+A rotation never changes an arrow's
+length, only its direction.
+
+73
+00:04:42,215 --> 00:04:44,725
+Step four: score as usual.
+
+74
+00:04:44,725 --> 00:04:48,986
+Turning the query by its position
+m and the key by its position n
+
+75
+00:04:48,986 --> 00:04:52,685
+is the same as turning only the
+key by the difference.
+
+76
+00:04:52,685 --> 00:04:56,160
+So the score depends on content and
+distance only.
+
+77
+00:04:56,910 --> 00:05:01,078
+Written out, this is the textbook
+rotation: cosine and sine of m
+
+78
+00:05:01,078 --> 00:05:04,985
+times the pair's speed, mixing
+each number with its partner.
+
+79
+00:05:05,735 --> 00:05:09,095
+Now the speeds, with a head size of
+sixteen.
+
+80
+00:05:09,095 --> 00:05:12,622
+Pair zero turns 1 radian
+per token, so positions
+
+81
+00:05:12,622 --> 00:05:16,530
+zero to five fan out all
+the way around the circle.
+
+82
+00:05:16,530 --> 00:05:19,230
+This second hand tells neighbours apart.
+
+83
+00:05:19,980 --> 00:05:22,415
+Pair six is the hour hand.
+
+84
+00:05:22,415 --> 00:05:26,499
+It turns only 0.001
+radians per token, so even
+
+85
+00:05:26,499 --> 00:05:31,275
+after a thousand tokens it
+has turned just 1 radian.
+
+86
+00:05:31,275 --> 00:05:34,200
+Slow hands tell far-apart tokens apart.
+
+87
+00:05:34,950 --> 00:05:38,160
+The bars show all eight speeds on a log
+scale.
+
+88
+00:05:38,160 --> 00:05:41,191
+Each pair turns about
+3.2 times slower than
+
+89
+00:05:41,191 --> 00:05:44,010
+the one before: a
+clock with many hands.
+
+90
+00:05:44,760 --> 00:05:48,270
+Watch the hands as the position counter
+climbs.
+
+91
+00:05:48,270 --> 00:05:53,005
+The fast pair spins round and round, while
+the slow pair creeps forward.
+
+92
+00:05:53,005 --> 00:05:56,780
+Every position gets its own combination of
+angles.
+
+93
+00:05:57,530 --> 00:05:59,415
+Now the key trick.
+
+94
+00:05:59,415 --> 00:06:03,750
+Place a query at position m, and a key 2
+positions later.
+
+95
+00:06:03,750 --> 00:06:06,110
+Slide both along together.
+
+96
+00:06:06,110 --> 00:06:10,985
+Both arrows turn by the same amount,
+so the angle between them never
+
+97
+00:06:10,985 --> 00:06:15,860
+changes, and neither does the score:
+it stays at 9.43 the whole way.
+
+98
+00:06:16,610 --> 00:06:18,720
+That is this equation.
+
+99
+00:06:18,720 --> 00:06:22,222
+The turned query dotted with
+the turned key equals the
+
+100
+00:06:22,222 --> 00:06:25,755
+plain query dotted with the
+key turned by n minus m.
+
+101
+00:06:25,755 --> 00:06:28,180
+The score depends only on distance.
+
+102
+00:06:28,930 --> 00:06:32,721
+The guide checks it with real
+numbers: one query and one
+
+103
+00:06:32,721 --> 00:06:36,740
+key, placed at every pair of
+positions, twelve by twelve.
+
+104
+00:06:36,740 --> 00:06:39,636
+Every diagonal has a
+single colour, because
+
+105
+00:06:39,636 --> 00:06:42,465
+along a diagonal the
+distance is the same.
+
+106
+00:06:43,215 --> 00:06:47,039
+On the right, queries at
+positions zero, three and seven,
+
+107
+00:06:47,039 --> 00:06:51,065
+plotted against distance, land
+exactly on top of each other.
+
+108
+00:06:51,815 --> 00:06:56,804
+The tests prove it: RoPE preserves
+lengths, scores depend only on relative
+
+109
+00:06:56,804 --> 00:07:01,590
+distance, the first pair spins fastest,
+and the head size must be even.
+
+110
+00:07:02,340 --> 00:07:04,500
+RoPE has its own limit.
+
+111
+00:07:04,500 --> 00:07:08,632
+A model trained on texts of eight
+thousand one hundred and ninety
+
+112
+00:07:08,632 --> 00:07:12,860
+two tokens has never seen its slow
+hands turn further than that.
+
+113
+00:07:12,860 --> 00:07:17,259
+Llama 3.1 reaches about one
+hundred and thirty one thousand
+
+114
+00:07:17,259 --> 00:07:21,285
+tokens by slowing only the slow
+hands, by eight times.
+
+115
+00:07:22,035 --> 00:07:26,603
+Long distances then map back into
+angles the model has already seen,
+
+116
+00:07:26,603 --> 00:07:30,995
+while the fast hands, which carry
+local detail, stay untouched.
+
+117
+00:07:30,995 --> 00:07:34,970
+A short round of training on long text
+finishes the job.
+
+118
+00:07:35,720 --> 00:07:39,183
+This figure plots each pair's
+wavelength, the number of
+
+119
+00:07:39,183 --> 00:07:42,331
+tokens per full turn, for
+Llama's head size of one
+
+120
+00:07:42,331 --> 00:07:46,205
+hundred and twenty eight and
+base of five hundred thousand.
+
+121
+00:07:46,205 --> 00:07:50,365
+The fastest pair turns once every 6.3
+tokens.
+
+122
+00:07:50,365 --> 00:07:53,290
+The slowest takes about 2.6 million.
+
+123
+00:07:54,040 --> 00:07:58,724
+Pairs whose wavelength is shorter
+than two thousand and forty eight
+
+124
+00:07:58,724 --> 00:08:02,290
+tokens are left alone: for this
+head, the first 29.
+
+125
+00:08:03,040 --> 00:08:06,217
+Pairs longer than eight
+thousand one hundred and
+
+126
+00:08:06,217 --> 00:08:10,150
+ninety two are slowed fully,
+by eight times: the last 29.
+
+127
+00:08:10,150 --> 00:08:12,950
+The 6 in between are blended smoothly.
+
+128
+00:08:13,700 --> 00:08:16,850
+A test checks that only the slow hands are
+slowed.
+
+129
+00:08:17,600 --> 00:08:21,935
+Now the opposite idea, NoPE: no positions
+at all.
+
+130
+00:08:21,935 --> 00:08:24,585
+Because RoPE lives
+inside each layer, a
+
+131
+00:08:24,585 --> 00:08:27,870
+layer can skip it and
+match purely by content.
+
+132
+00:08:27,870 --> 00:08:30,700
+Order still leaks in
+through the causal mask,
+
+133
+00:08:30,700 --> 00:08:33,970
+because a token can tell
+how many tokens it can see.
+
+134
+00:08:34,720 --> 00:08:39,689
+Llama 4, Mistral Large 4 and Kimi
+K3 skip RoPE in every fourth layer,
+
+135
+00:08:39,689 --> 00:08:44,530
+which helps those layers pull facts
+from anywhere in a long text.
+
+136
+00:08:44,530 --> 00:08:47,405
+Qwen tried it, and kept RoPE everywhere.
+
+137
+00:08:48,155 --> 00:08:49,815
+Part four.
+
+138
+00:08:49,815 --> 00:08:52,515
+LayerNorm becomes RMSNorm.
+
+139
+00:08:53,265 --> 00:08:57,453
+Before every attention and
+every MLP, each token's vector
+
+140
+00:08:57,453 --> 00:09:01,875
+is rescaled, so the layer reads
+numbers in a steady range.
+
+141
+00:09:01,875 --> 00:09:03,735
+This is pre-norm.
+
+142
+00:09:03,735 --> 00:09:07,010
+Let us take one vector: two, four, six,
+eight.
+
+143
+00:09:07,760 --> 00:09:13,875
+LayerNorm, used by GPT-2, subtracts
+the mean, 5, divides by the standard
+
+144
+00:09:13,875 --> 00:09:19,470
+deviation, 2.236, then scales and
+shifts by two learned vectors.
+
+145
+00:09:19,470 --> 00:09:25,295
+The result runs from minus 1.34 to 1.34,
+centred on zero.
+
+146
+00:09:26,045 --> 00:09:28,805
+RMSNorm skips the centring.
+
+147
+00:09:28,805 --> 00:09:35,290
+It divides by the root mean square, 5.477,
+and scales by a learned vector.
+
+148
+00:09:35,290 --> 00:09:41,915
+The result runs from 0.37 to 1.46: same
+direction, steady size.
+
+149
+00:09:42,665 --> 00:09:45,075
+Watch both on the same vector.
+
+150
+00:09:45,075 --> 00:09:50,135
+LayerNorm first slides every bar down by
+the mean, then squeezes them.
+
+151
+00:09:50,135 --> 00:09:53,820
+The arrow turns, because the pattern is
+now centred.
+
+152
+00:09:53,820 --> 00:09:56,480
+RMSNorm only squeezes.
+
+153
+00:09:56,480 --> 00:10:01,030
+Every bar shrinks by the same factor, and
+the arrow keeps its direction.
+
+154
+00:10:01,780 --> 00:10:04,990
+Here is the guide's figure with the same
+numbers.
+
+155
+00:10:04,990 --> 00:10:08,440
+On the left, the input: all positive,
+rising.
+
+156
+00:10:09,190 --> 00:10:14,175
+In the middle, LayerNorm: centred, so half
+the numbers turned negative.
+
+157
+00:10:14,175 --> 00:10:19,575
+The direction has changed: its cosine with
+the input is only 0.41.
+
+158
+00:10:20,325 --> 00:10:23,676
+On the right, RMSNorm:
+every number shrank by
+
+159
+00:10:23,676 --> 00:10:27,335
+the same factor, so the
+direction is unchanged.
+
+160
+00:10:27,335 --> 00:10:31,660
+It is cheaper, with no mean to compute,
+and trains just as well.
+
+161
+00:10:32,410 --> 00:10:37,789
+The tests check that LayerNorm
+centres and scales, that RMSNorm
+
+162
+00:10:37,789 --> 00:10:43,510
+only rescales, and that RMSNorm of
+ten times x equals RMSNorm of x.
+
+163
+00:10:44,260 --> 00:10:45,945
+Part five.
+
+164
+00:10:45,945 --> 00:10:50,045
+QK-Norm: stop one loud key from winning
+every match.
+
+165
+00:10:50,795 --> 00:10:55,005
+Scores are dot products, and a dot product
+grows with length.
+
+166
+00:10:55,005 --> 00:11:00,265
+So a key whose numbers have grown large
+gets extreme scores, whatever it means.
+
+167
+00:11:00,265 --> 00:11:03,665
+During training, this makes the loss spike
+and wobble.
+
+168
+00:11:04,415 --> 00:11:10,850
+QK-Norm applies RMSNorm to every query and
+key, per head, right before scoring.
+
+169
+00:11:10,850 --> 00:11:14,917
+Each then has length equal to the
+square root of the head size, so
+
+170
+00:11:14,917 --> 00:11:18,835
+after the usual scaling no score
+can exceed that square root.
+
+171
+00:11:18,835 --> 00:11:20,635
+No key can shout.
+
+172
+00:11:21,385 --> 00:11:24,095
+Here are eight queries over six keys.
+
+173
+00:11:24,095 --> 00:11:27,230
+Key three has been made twelve times
+louder.
+
+174
+00:11:27,230 --> 00:11:32,148
+Look at its column: it takes
+1.00 in row 0, 1.00 in row
+
+175
+00:11:32,148 --> 00:11:36,530
+1, 0.60 in row 4, and at
+most 0.04 anywhere else.
+
+176
+00:11:37,280 --> 00:11:40,207
+Its scores are pushed to
+the extremes, so each
+
+177
+00:11:40,207 --> 00:11:43,040
+row is nearly all or
+nothing on key three.
+
+178
+00:11:43,040 --> 00:11:47,515
+Its share is set by loudness, not by how
+well its content matches.
+
+179
+00:11:48,265 --> 00:11:51,002
+After QK-Norm, the
+weights spread out and
+
+180
+00:11:51,002 --> 00:11:54,100
+depend on direction,
+which means on content.
+
+181
+00:11:54,100 --> 00:11:58,950
+The largest weight is now 0.70, and key
+three wins no row at all.
+
+182
+00:11:59,700 --> 00:12:04,060
+The tests prove that QK-Norm stops a
+loud key from winning every match,
+
+183
+00:12:04,060 --> 00:12:08,175
+and that every score stays within
+the square root of the head size.
+
+184
+00:12:08,925 --> 00:12:10,635
+Part six.
+
+185
+00:12:10,635 --> 00:12:13,585
+The GELU MLP becomes SwiGLU.
+
+186
+00:12:14,335 --> 00:12:18,387
+GPT-2's MLP widens each
+token, bends every hidden
+
+187
+00:12:18,387 --> 00:12:23,095
+number with one fixed curve,
+GELU, and narrows it back.
+
+188
+00:12:23,095 --> 00:12:26,410
+SwiGLU computes two rows
+from the same token: a
+
+189
+00:12:26,410 --> 00:12:29,955
+gate, passed through SiLU,
+and the usual up row.
+
+190
+00:12:29,955 --> 00:12:33,230
+It multiplies them cell by cell, then
+narrows.
+
+191
+00:12:33,980 --> 00:12:38,165
+SiLU is a smooth switch: x times the
+sigmoid of x.
+
+192
+00:12:38,165 --> 00:12:41,328
+Large positive inputs
+pass almost unchanged,
+
+193
+00:12:41,328 --> 00:12:44,650
+and large negative ones
+fall to nearly zero.
+
+194
+00:12:44,650 --> 00:12:48,675
+So each token sets its own dimmer for
+every hidden feature.
+
+195
+00:12:49,425 --> 00:12:53,360
+Let us run one token through it, with a
+hidden width of eight.
+
+196
+00:12:53,360 --> 00:12:55,945
+First the up row: the features.
+
+197
+00:12:55,945 --> 00:13:00,705
+Then the gate row, from the same token,
+pushed through SiLU to make the dimmers.
+
+198
+00:13:00,705 --> 00:13:02,940
+Multiply cell by cell.
+
+199
+00:13:02,940 --> 00:13:06,292
+Finally, the down matrix
+narrows the eight gated
+
+200
+00:13:06,292 --> 00:13:09,015
+features back to the
+token's 6 numbers.
+
+201
+00:13:09,765 --> 00:13:11,950
+Here are the guide's numbers.
+
+202
+00:13:11,950 --> 00:13:13,860
+Look at feature 4.
+
+203
+00:13:13,860 --> 00:13:18,560
+Its gate input is 6.7, so the
+dimmer is wide open, and the
+
+204
+00:13:18,560 --> 00:13:23,260
+feature value minus 3.3 comes
+out amplified to minus 22.0.
+
+205
+00:13:24,010 --> 00:13:26,195
+Now features 6 and 8.
+
+206
+00:13:26,195 --> 00:13:30,312
+Their dimmers are almost
+exactly zero, so features of
+
+207
+00:13:30,312 --> 00:13:34,355
+minus 2.9 and 1.4 are
+switched off for this token.
+
+208
+00:13:34,355 --> 00:13:39,080
+A different token computes a different
+gate, and switches different features off.
+
+209
+00:13:39,830 --> 00:13:44,008
+A third matrix would cost fifty
+percent more weights, so SwiGLU
+
+210
+00:13:44,008 --> 00:13:48,015
+shrinks the hidden width from
+four d to eight thirds of d.
+
+211
+00:13:48,015 --> 00:13:53,535
+Both MLPs then use eight
+d squared weights: for d
+
+212
+00:13:53,535 --> 00:13:56,690
+of 4,096, about 134
+million.
+
+213
+00:13:57,440 --> 00:14:03,760
+Llama 3.1 8B actually picks
+a wider hidden size, 14,336,
+
+214
+00:14:03,760 --> 00:14:09,225
+which is 3.5 times d,
+spending more on its MLP.
+
+215
+00:14:09,225 --> 00:14:12,302
+The tests check the equal
+parameter count, and that
+
+216
+00:14:12,302 --> 00:14:14,775
+the gate really can
+switch a feature off.
+
+217
+00:14:15,525 --> 00:14:17,260
+Part seven.
+
+218
+00:14:17,260 --> 00:14:19,185
+Dropping the biases.
+
+219
+00:14:19,935 --> 00:14:26,170
+GPT-2 adds a learned bias vector after
+nearly every matrix multiply.
+
+220
+00:14:26,170 --> 00:14:29,663
+Modern models drop them
+all: fewer numbers to store
+
+221
+00:14:29,663 --> 00:14:32,905
+and train, and no
+measurable loss in quality.
+
+222
+00:14:32,905 --> 00:14:39,580
+For GPT-2 small, that is 3,840 numbers in
+each MLP alone.
+
+223
+00:14:40,330 --> 00:14:44,090
+A small saving, repeated in every layer,
+and free.
+
+224
+00:14:44,090 --> 00:14:46,240
+A test checks it exactly.
+
+225
+00:14:46,990 --> 00:14:48,825
+Let us recap.
+
+226
+00:14:48,825 --> 00:14:51,910
+Attention alone cannot see word order.
+
+227
+00:14:51,910 --> 00:14:56,470
+GPT-2's learned table has a hard wall at
+its last row.
+
+228
+00:14:56,470 --> 00:14:59,475
+RoPE rotates queries
+and keys inside every
+
+229
+00:14:59,475 --> 00:15:02,855
+layer, so scores depend
+on relative distance.
+
+230
+00:15:02,855 --> 00:15:06,163
+Llama 3.1 slows the
+slow pairs to reach
+
+231
+00:15:06,163 --> 00:15:09,980
+longer texts, and NoPE
+layers skip positions.
+
+232
+00:15:10,730 --> 00:15:17,115
+RMSNorm rescales without centring, and
+QK-Norm stops any key from dominating.
+
+233
+00:15:17,115 --> 00:15:20,145
+SwiGLU lets each token
+gate its own features,
+
+234
+00:15:20,145 --> 00:15:23,200
+at eight thirds width
+for equal parameters.
+
+235
+00:15:23,200 --> 00:15:25,250
+And the biases are gone.
+
+236
+00:15:26,000 --> 00:15:30,924
+These are better parts, but attention
+still has two big costs: it compares
+
+237
+00:15:30,924 --> 00:15:35,010
+every pair of tokens, and its cache
+grows with every token.
+
+238
+00:15:35,010 --> 00:15:38,621
+Next time we measure both,
+and see how FlashAttention
+
+239
+00:15:38,621 --> 00:15:41,370
+computes exact attention
+tile by tile.
+
+240
+00:15:41,370 --> 00:15:42,920
+See you there.

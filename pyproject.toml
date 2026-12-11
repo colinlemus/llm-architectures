@@ -1,0 +1,14 @@
+[project]
+name = "llm-arch"
+version = "0.1.0"
+description = "Every LLM architecture idea from 'Give Me 2 Hours, I'll Make LLM Architectures Click Forever', implemented in plain NumPy with tests that prove how each one works."
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.26", "matplotlib>=3.8"]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-q"

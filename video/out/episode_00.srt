@@ -1,0 +1,819 @@
+1
+00:00:00,250 --> 00:00:04,160
+Welcome to LLM Architectures, Step by
+Step.
+
+2
+00:00:04,160 --> 00:00:07,295
+This is episode zero, the foundations.
+
+3
+00:00:07,295 --> 00:00:11,677
+Every model in this series,
+from GPT-2 to DeepSeek V4
+
+4
+00:00:11,677 --> 00:00:15,805
+and Kimi K3, is built from
+a small set of ideas.
+
+5
+00:00:15,805 --> 00:00:21,255
+Before we touch a single architecture, we
+make these five ideas completely solid.
+
+6
+00:00:22,005 --> 00:00:23,865
+Here is the plan.
+
+7
+00:00:23,865 --> 00:00:26,625
+First, how text becomes numbers.
+
+8
+00:00:26,625 --> 00:00:31,260
+Second, the dot product, which measures
+how well two vectors match.
+
+9
+00:00:31,260 --> 00:00:36,645
+Third, the matrix multiply, which is where
+nearly all of a model's work happens.
+
+10
+00:00:36,645 --> 00:00:40,405
+Fourth, softmax, which turns scores into
+shares.
+
+11
+00:00:40,405 --> 00:00:45,655
+And fifth, the bytes and the arithmetic
+that decide what a model costs to run.
+
+12
+00:00:46,405 --> 00:00:49,265
+You do not need much math for any of this.
+
+13
+00:00:49,265 --> 00:00:53,300
+If you can multiply and add, you can
+follow every step.
+
+14
+00:00:53,300 --> 00:00:56,803
+Each idea gets a picture,
+real numbers computed by the
+
+15
+00:00:56,803 --> 00:01:00,500
+project's code, and a small
+piece you can check yourself.
+
+16
+00:01:01,250 --> 00:01:02,860
+Part one.
+
+17
+00:01:02,860 --> 00:01:05,310
+Text becomes rows of numbers.
+
+18
+00:01:06,060 --> 00:01:08,570
+A model never sees letters.
+
+19
+00:01:08,570 --> 00:01:12,730
+A tokenizer chops the text into pieces
+called tokens.
+
+20
+00:01:12,730 --> 00:01:16,090
+Here the sentence is: the cat sat on the
+mat.
+
+21
+00:01:16,090 --> 00:01:18,340
+Six words, six tokens.
+
+22
+00:01:19,090 --> 00:01:24,825
+Each token gets an id, which is just its
+row number in the model's vocabulary.
+
+23
+00:01:24,825 --> 00:01:27,210
+The word cat is token four.
+
+24
+00:01:27,210 --> 00:01:29,845
+The word mat is token fourteen.
+
+25
+00:01:29,845 --> 00:01:32,134
+Notice that the and
+The are different
+
+26
+00:01:32,134 --> 00:01:34,795
+tokens here, because
+capital letters count.
+
+27
+00:01:35,545 --> 00:01:37,730
+Now the important part.
+
+28
+00:01:37,730 --> 00:01:41,590
+The model owns a big table called the
+embedding table.
+
+29
+00:01:41,590 --> 00:01:46,725
+It has one row for every token id, and
+every row holds d numbers.
+
+30
+00:01:46,725 --> 00:01:49,360
+In this toy example, d is eight.
+
+31
+00:01:49,360 --> 00:01:53,910
+Each cell's colour is a number: red is
+positive, blue is negative.
+
+32
+00:01:54,660 --> 00:01:58,220
+Reading the text means looking up one row
+per token.
+
+33
+00:01:58,220 --> 00:02:01,730
+The orange outlines mark the six rows we
+read.
+
+34
+00:02:01,730 --> 00:02:04,668
+Nothing clever happens
+here: it is a lookup,
+
+35
+00:02:04,668 --> 00:02:07,005
+like finding words in
+a dictionary.
+
+36
+00:02:07,755 --> 00:02:13,640
+Stack those rows and you get the matrix x:
+one row per token, d numbers per row.
+
+37
+00:02:13,640 --> 00:02:18,225
+From this moment on, each token is a
+vector, a list of d numbers.
+
+38
+00:02:18,225 --> 00:02:20,835
+Real models use far more than eight.
+
+39
+00:02:20,835 --> 00:02:25,120
+GPT-2 small uses seven hundred and sixty
+eight.
+
+40
+00:02:25,120 --> 00:02:29,570
+Llama 3.1 8B uses four thousand and ninety
+six.
+
+41
+00:02:30,320 --> 00:02:34,476
+A good way to picture it: the
+embedding table is a dictionary where
+
+42
+00:02:34,476 --> 00:02:38,855
+every word's definition is written as
+numbers instead of a sentence.
+
+43
+00:02:38,855 --> 00:02:43,040
+The rest of the model edits these
+definitions in context.
+
+44
+00:02:43,040 --> 00:02:46,750
+The word bank next to river gets nudged
+one way.
+
+45
+00:02:46,750 --> 00:02:49,800
+Next to money, it gets nudged another way.
+
+46
+00:02:50,550 --> 00:02:52,235
+Part two.
+
+47
+00:02:52,235 --> 00:02:56,960
+The dot product, the single most important
+operation in this whole series.
+
+48
+00:02:57,710 --> 00:03:00,295
+Take two vectors, q and k.
+
+49
+00:03:00,295 --> 00:03:05,930
+Multiply them number by number: first with
+first, second with second, and so on.
+
+50
+00:03:05,930 --> 00:03:08,265
+Then add up all the products.
+
+51
+00:03:08,265 --> 00:03:11,015
+That one number is the dot product.
+
+52
+00:03:11,765 --> 00:03:17,000
+Here q is one, two, zero, minus one, and k
+is two, one, three, one.
+
+53
+00:03:17,000 --> 00:03:20,585
+The products are two, two, zero and minus
+one.
+
+54
+00:03:20,585 --> 00:03:22,360
+They add up to three.
+
+55
+00:03:23,110 --> 00:03:27,170
+Written as a formula, it is the sum of q i
+times k i.
+
+56
+00:03:27,170 --> 00:03:31,114
+There is a second way to read the
+same number: the length of q,
+
+57
+00:03:31,114 --> 00:03:35,405
+times the length of k, times the
+cosine of the angle between them.
+
+58
+00:03:35,405 --> 00:03:38,580
+That second form tells us what the number
+means.
+
+59
+00:03:39,330 --> 00:03:43,615
+Watch what happens as the key k rotates
+around the query q.
+
+60
+00:03:43,615 --> 00:03:48,150
+When they point the same way, the dot
+product is large and positive.
+
+61
+00:03:48,150 --> 00:03:50,810
+At a right angle it drops to zero.
+
+62
+00:03:50,810 --> 00:03:54,920
+When they point in opposite directions, it
+becomes negative.
+
+63
+00:03:54,920 --> 00:03:58,645
+Then, as k comes back around, the score
+climbs again.
+
+64
+00:03:59,395 --> 00:04:02,055
+So the dot product is a match score.
+
+65
+00:04:02,055 --> 00:04:04,840
+Same direction means a strong match.
+
+66
+00:04:04,840 --> 00:04:08,725
+Unrelated, meaning at right angles, gives
+about zero.
+
+67
+00:04:08,725 --> 00:04:11,310
+Opposite gives a negative score.
+
+68
+00:04:11,310 --> 00:04:15,935
+Here are three keys against one query,
+computed by the project's code.
+
+69
+00:04:16,685 --> 00:04:21,695
+Attention, which we build in episode one,
+is made entirely of this.
+
+70
+00:04:21,695 --> 00:04:25,033
+Each token's query is dotted
+with every other token's
+
+71
+00:04:25,033 --> 00:04:28,280
+key, and the scores decide
+what each token reads.
+
+72
+00:04:28,280 --> 00:04:33,055
+Keep this picture in mind: a query looking
+for keys that point the same way.
+
+73
+00:04:33,805 --> 00:04:35,490
+Part three.
+
+74
+00:04:35,490 --> 00:04:40,590
+A matrix multiply is many dot products,
+and it costs two FLOPs per weight.
+
+75
+00:04:41,340 --> 00:04:45,373
+A weight matrix W with d
+rows and m columns turns a
+
+76
+00:04:45,373 --> 00:04:49,250
+vector of d numbers into a
+vector of m numbers.
+
+77
+00:04:49,250 --> 00:04:55,225
+Output number j is simply the dot product
+of the input with column j of the matrix.
+
+78
+00:04:55,975 --> 00:04:58,160
+Let us do one by hand.
+
+79
+00:04:58,160 --> 00:05:00,620
+The input x has four numbers.
+
+80
+00:05:00,620 --> 00:05:03,705
+W has four rows and three columns.
+
+81
+00:05:03,705 --> 00:05:08,013
+For the first output, we walk down
+column one: one times a half,
+
+82
+00:05:08,013 --> 00:05:12,615
+minus two times one, a half times
+minus two, and three times zero.
+
+83
+00:05:12,615 --> 00:05:15,900
+Then the same for column two, and column
+three.
+
+84
+00:05:15,900 --> 00:05:18,525
+Every output is one dot product.
+
+85
+00:05:19,275 --> 00:05:21,110
+Now count the work.
+
+86
+00:05:21,110 --> 00:05:24,820
+Each output needed four multiplies and
+four adds.
+
+87
+00:05:24,820 --> 00:05:29,430
+That is two operations, two FLOPs, for
+every weight in the matrix.
+
+88
+00:05:29,430 --> 00:05:32,580
+Twelve weights, twenty four FLOPs for this
+token.
+
+89
+00:05:33,330 --> 00:05:37,240
+This gives us the rule of thumb used
+everywhere in this series.
+
+90
+00:05:37,240 --> 00:05:41,825
+Pushing one token through a weight matrix
+costs two FLOPs per weight.
+
+91
+00:05:41,825 --> 00:05:46,451
+Llama 3.1 8B has about 8.03
+billion weights, so every
+
+92
+00:05:46,451 --> 00:05:51,600
+token it reads or writes costs
+about sixteen billion FLOPs.
+
+93
+00:05:52,350 --> 00:05:57,660
+And this is exactly the lever that Mixture
+of Experts pulls in episode ten.
+
+94
+00:05:57,660 --> 00:06:02,345
+If each token only uses a few of the
+weights, it only pays for those.
+
+95
+00:06:02,345 --> 00:06:06,345
+The weights still have to exist, but the
+work per token shrinks.
+
+96
+00:06:07,095 --> 00:06:08,755
+Part four.
+
+97
+00:06:08,755 --> 00:06:12,380
+Softmax turns scores into shares that add
+up to one.
+
+98
+00:06:13,130 --> 00:06:17,715
+Attention scores and output logits are
+just arbitrary numbers.
+
+99
+00:06:17,715 --> 00:06:20,150
+Some are negative, some are big.
+
+100
+00:06:20,150 --> 00:06:25,085
+Softmax turns them into positive shares
+that add up to exactly one.
+
+101
+00:06:25,085 --> 00:06:30,610
+The recipe has two moves: exponentiate
+each score, then divide by the total.
+
+102
+00:06:31,360 --> 00:06:35,895
+Here are four scores: two, one, zero point
+one, and minus one.
+
+103
+00:06:35,895 --> 00:06:38,380
+Step one, exponentiate.
+
+104
+00:06:38,380 --> 00:06:41,094
+Every value becomes
+positive, and the gaps
+
+105
+00:06:41,094 --> 00:06:44,615
+between them grow, so the
+biggest score pulls ahead.
+
+106
+00:06:44,615 --> 00:06:47,300
+Step two, divide by the total.
+
+107
+00:06:47,300 --> 00:06:51,575
+Now the shares add up to exactly one, and
+A gets more than half.
+
+108
+00:06:52,325 --> 00:06:55,495
+Here is the same thing as
+computed in the guide,
+
+109
+00:06:55,495 --> 00:06:58,400
+step by step, so you can
+check every number.
+
+110
+00:06:59,150 --> 00:07:01,610
+One more knob matters a lot.
+
+111
+00:07:01,610 --> 00:07:04,667
+If we multiply every
+score by a number before
+
+112
+00:07:04,667 --> 00:07:08,020
+the softmax, we change
+how sharp the result is.
+
+113
+00:07:08,020 --> 00:07:11,105
+A small multiplier spreads the shares out.
+
+114
+00:07:11,105 --> 00:07:15,055
+A big multiplier makes the winner take
+almost everything.
+
+115
+00:07:15,805 --> 00:07:19,865
+Three facts about softmax will come back
+again and again.
+
+116
+00:07:19,865 --> 00:07:22,950
+First: the shares always add up to one.
+
+117
+00:07:22,950 --> 00:07:25,650
+A head that has nothing
+useful to read must
+
+118
+00:07:25,650 --> 00:07:28,510
+still spend all of its
+attention somewhere.
+
+119
+00:07:28,510 --> 00:07:32,785
+That innocent fact causes attention sinks,
+in episode seven.
+
+120
+00:07:33,535 --> 00:07:37,045
+Second: only differences between scores
+matter.
+
+121
+00:07:37,045 --> 00:07:40,730
+Adding the same number to every score
+changes nothing.
+
+122
+00:07:40,730 --> 00:07:43,872
+So real code subtracts
+the largest score first,
+
+123
+00:07:43,872 --> 00:07:46,840
+to keep the exponentials
+from overflowing.
+
+124
+00:07:46,840 --> 00:07:51,215
+FlashAttention, in episode four, relies on
+exactly this trick.
+
+125
+00:07:51,965 --> 00:07:54,200
+Third: scale matters.
+
+126
+00:07:54,200 --> 00:07:57,988
+Dot products of long vectors
+get large, and large scores
+
+127
+00:07:57,988 --> 00:08:01,260
+make softmax pick a single
+winner too eagerly.
+
+128
+00:08:01,260 --> 00:08:05,235
+That is why attention divides
+its scores by the square root
+
+129
+00:08:05,235 --> 00:08:09,210
+of the head size, and why QK
+norm exists, in episode three.
+
+130
+00:08:09,960 --> 00:08:11,645
+Part five.
+
+131
+00:08:11,645 --> 00:08:15,470
+Bytes, FLOPs, and the two phases of
+serving a chatbot.
+
+132
+00:08:16,220 --> 00:08:19,405
+Every number a model stores takes space.
+
+133
+00:08:19,405 --> 00:08:22,874
+Modern models store their
+weights and caches in a
+
+134
+00:08:22,874 --> 00:08:26,715
+format called BF16, which
+uses two bytes per number.
+
+135
+00:08:26,715 --> 00:08:31,925
+So a model's weight memory is simply its
+number of parameters times two bytes.
+
+136
+00:08:31,925 --> 00:08:36,975
+For Llama 3.1 8B, that is about 16.1
+gigabytes.
+
+137
+00:08:37,725 --> 00:08:40,235
+Three units will appear constantly.
+
+138
+00:08:40,235 --> 00:08:45,160
+A kibibyte is one thousand and
+twenty four bytes: the KV cache for
+
+139
+00:08:45,160 --> 00:08:50,245
+one token in Llama 3.1 8B is one
+hundred and twenty eight of them.
+
+140
+00:08:50,245 --> 00:08:56,205
+A gigabyte is a billion bytes, the scale
+of GPU memory, weights and whole caches.
+
+141
+00:08:56,205 --> 00:08:59,237
+And a GFLOP is a
+billion floating point
+
+142
+00:08:59,237 --> 00:09:02,580
+operations, the scale
+of compute per token.
+
+143
+00:09:03,330 --> 00:09:08,465
+Serving a chatbot happens in two phases,
+and they hurt in different places.
+
+144
+00:09:08,465 --> 00:09:14,125
+The first is prefill: the model reads your
+whole prompt in one big parallel pass.
+
+145
+00:09:14,125 --> 00:09:18,635
+That is a lot of math at once, so prefill
+is limited by compute.
+
+146
+00:09:18,635 --> 00:09:22,835
+Attention compares every pair of tokens, T
+by T scores.
+
+147
+00:09:23,585 --> 00:09:28,470
+The second phase is decode: writing the
+reply, one token per pass.
+
+148
+00:09:28,470 --> 00:09:31,323
+Each pass has to read
+all of the weights from
+
+149
+00:09:31,323 --> 00:09:33,795
+memory, just to produce
+a single token.
+
+150
+00:09:34,545 --> 00:09:36,280
+Watch it run.
+
+151
+00:09:36,280 --> 00:09:38,667
+Every pass sweeps
+through all sixteen
+
+152
+00:09:38,667 --> 00:09:41,665
+gigabytes of weights,
+then writes one token.
+
+153
+00:09:41,665 --> 00:09:45,203
+And every token's keys and
+values are kept in the KV
+
+154
+00:09:45,203 --> 00:09:48,425
+cache, so later tokens can
+look back at them.
+
+155
+00:09:48,425 --> 00:09:53,010
+The cache grows by one entry, in every
+layer, for every token.
+
+156
+00:09:53,010 --> 00:09:58,095
+Very little math happens per pass, but a
+huge amount of memory is read.
+
+157
+00:09:58,095 --> 00:10:01,945
+Decode is limited by memory speed, not by
+math.
+
+158
+00:10:02,695 --> 00:10:05,680
+That is the setup for the rest of the
+series.
+
+159
+00:10:05,680 --> 00:10:07,790
+The weights cost memory.
+
+160
+00:10:07,790 --> 00:10:10,250
+Every token costs compute.
+
+161
+00:10:10,250 --> 00:10:13,860
+And the KV cache grows with every token
+you write.
+
+162
+00:10:13,860 --> 00:10:16,931
+Episode two turns these
+into the three budgets
+
+163
+00:10:16,931 --> 00:10:20,135
+that every architecture
+choice is trying to cut.
+
+164
+00:10:20,885 --> 00:10:22,720
+Let us recap.
+
+165
+00:10:22,720 --> 00:10:27,405
+Tokens become vectors by looking up rows
+in the embedding table.
+
+166
+00:10:27,405 --> 00:10:31,363
+Dot products score how well two
+vectors match, and a matrix
+
+167
+00:10:31,363 --> 00:10:35,615
+multiply is many dot products,
+at about two FLOPs per weight.
+
+168
+00:10:35,615 --> 00:10:39,900
+Softmax turns scores into shares that
+always add up to one.
+
+169
+00:10:39,900 --> 00:10:43,304
+And weights and caches cost
+two bytes per number, while
+
+170
+00:10:43,304 --> 00:10:46,275
+decode is a loop that
+writes one token per pass.
+
+171
+00:10:47,025 --> 00:10:51,811
+In the next episode we assemble
+all of these pieces into the GPT-2
+
+172
+00:10:51,811 --> 00:10:56,685
+block, step by step, and watch a
+real tiny model read a sentence.
+
+173
+00:10:56,685 --> 00:10:58,235
+See you there.

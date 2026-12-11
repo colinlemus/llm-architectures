@@ -1,0 +1,1129 @@
+1
+00:00:00,250 --> 00:00:02,785
+Welcome to episode thirteen.
+
+2
+00:00:02,785 --> 00:00:06,593
+So far, every swap in this course
+has changed something in the
+
+3
+00:00:06,593 --> 00:00:10,745
+middle of the model: attention,
+the experts, the residual stream.
+
+4
+00:00:10,745 --> 00:00:13,505
+Today we change the two ends instead.
+
+5
+00:00:13,505 --> 00:00:17,855
+How the model looks things up on the way
+in, and how it writes on the way out.
+
+6
+00:00:18,605 --> 00:00:20,465
+Three ideas.
+
+7
+00:00:20,465 --> 00:00:25,026
+First, Engram, from DeepSeek: a
+giant phrase book at the entrance,
+
+8
+00:00:25,026 --> 00:00:29,125
+so familiar phrases do not have to
+be rebuilt every time.
+
+9
+00:00:29,125 --> 00:00:32,169
+Second, multi-token
+prediction: draft a few
+
+10
+00:00:32,169 --> 00:00:35,585
+tokens ahead, then check
+them all in one pass.
+
+11
+00:00:35,585 --> 00:00:39,460
+Third, diffusion: fill a whole block of
+text at once.
+
+12
+00:00:40,210 --> 00:00:43,924
+Each one gets a picture, a
+worked example with real numbers
+
+13
+00:00:43,924 --> 00:00:47,260
+from the project's code, and the
+tests that prove it.
+
+14
+00:00:48,010 --> 00:00:50,245
+First, a quick look back.
+
+15
+00:00:50,245 --> 00:00:53,896
+In episode twelve we treated
+the residual stream as the
+
+16
+00:00:53,896 --> 00:00:58,105
+model's shared notebook, which
+every layer reads and adds to.
+
+17
+00:00:58,105 --> 00:01:00,640
+Engram writes into that notebook.
+
+18
+00:01:00,640 --> 00:01:03,986
+In episode ten, Mixture of
+Experts made compute
+
+19
+00:01:03,986 --> 00:01:08,275
+conditional: each token pays
+only for the experts it uses.
+
+20
+00:01:08,275 --> 00:01:12,575
+And in episode zero we saw that
+decoding is limited by memory:
+
+21
+00:01:12,575 --> 00:01:16,410
+each pass reads every weight to
+write a single token.
+
+22
+00:01:16,410 --> 00:01:18,335
+Keep those three in mind.
+
+23
+00:01:19,085 --> 00:01:20,695
+Part one.
+
+24
+00:01:20,695 --> 00:01:23,895
+Engram, a giant phrase book at the
+entrance.
+
+25
+00:01:24,645 --> 00:01:28,305
+GPT-2 looks up one token at a time.
+
+26
+00:01:28,305 --> 00:01:33,965
+So a familiar phrase, like Diana, Princess
+of Wales, arrives as separate pieces.
+
+27
+00:01:33,965 --> 00:01:38,237
+The first six or so layers have to
+assemble those pieces into one
+
+28
+00:01:38,237 --> 00:01:42,640
+idea, and they redo that work every
+single time the phrase appears.
+
+29
+00:01:43,390 --> 00:01:46,025
+Think of a traveller with a phrase book.
+
+30
+00:01:46,025 --> 00:01:49,985
+For a common phrase, they do not translate
+word by word.
+
+31
+00:01:49,985 --> 00:01:53,245
+They look up the whole phrase and read the
+answer.
+
+32
+00:01:53,245 --> 00:01:57,420
+Engram gives the model that phrase book,
+right at the entrance.
+
+33
+00:01:58,170 --> 00:02:00,980
+Here is the recipe in four steps.
+
+34
+00:02:00,980 --> 00:02:04,890
+Step one: take the n-gram ending at the
+current token.
+
+35
+00:02:04,890 --> 00:02:08,125
+An n-gram is just the last few tokens.
+
+36
+00:02:08,125 --> 00:02:12,050
+Engram uses the last two tokens, and the
+last three.
+
+37
+00:02:12,800 --> 00:02:16,035
+Step two: hash that phrase to a row
+number.
+
+38
+00:02:16,035 --> 00:02:20,559
+A hash is a fixed recipe
+that mixes the token ids
+
+39
+00:02:20,559 --> 00:02:24,320
+into one number between
+zero and 4,095.
+
+40
+00:02:24,320 --> 00:02:26,405
+Nothing is learned here.
+
+41
+00:02:26,405 --> 00:02:31,180
+The same phrase always gives the same row,
+wherever it appears in the text.
+
+42
+00:02:31,930 --> 00:02:35,665
+This is the whole hash function from the
+project's code.
+
+43
+00:02:35,665 --> 00:02:37,525
+Start from a seed.
+
+44
+00:02:37,525 --> 00:02:40,191
+For each token id,
+multiply by a big
+
+45
+00:02:40,191 --> 00:02:43,535
+number, add the id, and
+keep the remainder.
+
+46
+00:02:43,535 --> 00:02:45,910
+The last remainder picks the row.
+
+47
+00:02:46,660 --> 00:02:49,820
+Step three: read one row from each table.
+
+48
+00:02:49,820 --> 00:02:54,580
+A row is a vector of d numbers, sixteen in
+this small example.
+
+49
+00:02:54,580 --> 00:02:58,030
+Step four: gate it and add it to the
+residual stream.
+
+50
+00:02:58,780 --> 00:03:01,599
+The gate is a sigmoid
+of how well the current
+
+51
+00:03:01,599 --> 00:03:04,140
+hidden state and the
+memory row agree.
+
+52
+00:03:04,140 --> 00:03:09,625
+If the memory fits the context, the gate
+opens toward one and the row is added.
+
+53
+00:03:09,625 --> 00:03:12,885
+If it clashes, the gate closes toward
+zero.
+
+54
+00:03:12,885 --> 00:03:16,760
+Either way, the stream is only added to,
+never replaced.
+
+55
+00:03:17,510 --> 00:03:21,120
+Now watch it run on the chapter's
+ten-token example.
+
+56
+00:03:21,120 --> 00:03:23,255
+The window slides along.
+
+57
+00:03:23,255 --> 00:03:26,648
+At each token, the last two
+tokens are hashed into the
+
+58
+00:03:26,648 --> 00:03:30,640
+two-gram table, and the last
+three into the three-gram table.
+
+59
+00:03:30,640 --> 00:03:34,150
+Diana has nothing before it, so it reads
+nothing.
+
+60
+00:03:34,150 --> 00:03:37,810
+From Princess on, every token reads two
+rows.
+
+61
+00:03:37,810 --> 00:03:41,489
+When the second of Wales
+arrives, look closely: it
+
+62
+00:03:41,489 --> 00:03:45,695
+lands on row 1917, the same
+row it used the first time.
+
+63
+00:03:45,695 --> 00:03:50,070
+And Princess of Wales lands on row 2170
+again.
+
+64
+00:03:50,820 --> 00:03:54,155
+Here is the same example as drawn in the
+guide.
+
+65
+00:03:54,155 --> 00:03:57,119
+Each token shows the
+row its two-gram hashes
+
+66
+00:03:57,119 --> 00:04:00,040
+to, and the row its
+three-gram hashes to.
+
+67
+00:04:00,040 --> 00:04:04,715
+The dashes are the positions where there
+are not enough earlier tokens yet.
+
+68
+00:04:05,465 --> 00:04:07,775
+Zoom in on the first Wales.
+
+69
+00:04:07,775 --> 00:04:12,060
+The two-gram, of Wales, hashes to row
+1917.
+
+70
+00:04:12,060 --> 00:04:16,935
+The three-gram, Princess of Wales, hashes
+to row 2170.
+
+71
+00:04:17,685 --> 00:04:22,078
+And at the second Wales,
+5 tokens later, we get
+
+72
+00:04:22,078 --> 00:04:26,070
+exactly the same two
+rows, 1917 and 2170.
+
+73
+00:04:26,070 --> 00:04:28,939
+The phrase book entry
+for Princess of Wales is
+
+74
+00:04:28,939 --> 00:04:31,745
+found again, without any
+layer rebuilding it.
+
+75
+00:04:32,495 --> 00:04:34,180
+Now count.
+
+76
+00:04:34,180 --> 00:04:37,972
+9 tokens have a two-gram
+and 8 have a three-gram,
+
+77
+00:04:37,972 --> 00:04:40,840
+so the ten tokens
+trigger 17 reads.
+
+78
+00:04:40,840 --> 00:04:44,860
+But only 14 distinct rows are
+touched, because 3 phrases
+
+79
+00:04:44,860 --> 00:04:48,825
+repeat: Princess of, of
+Wales, and Princess of Wales.
+
+80
+00:04:48,825 --> 00:04:51,350
+Repeated phrases reuse rows.
+
+81
+00:04:52,100 --> 00:04:56,525
+At the bottom is what happens to
+each row once it is read: a row
+
+82
+00:04:56,525 --> 00:05:00,950
+of 16 numbers, times the gate g,
+added into the residual stream.
+
+83
+00:05:01,700 --> 00:05:03,610
+Three things follow.
+
+84
+00:05:03,610 --> 00:05:06,528
+First, memory becomes
+conditional, just as
+
+85
+00:05:06,528 --> 00:05:09,745
+Mixture of Experts made
+compute conditional.
+
+86
+00:05:09,745 --> 00:05:15,180
+Each token reads only one row per table,
+for the phrases that actually appear.
+
+87
+00:05:15,180 --> 00:05:20,805
+So the tables can be huge and live in
+ordinary host memory, not on the GPU.
+
+88
+00:05:21,555 --> 00:05:23,940
+Second, no layer is skipped.
+
+89
+00:05:23,940 --> 00:05:27,625
+Engram adds to the stream and never
+replaces it.
+
+90
+00:05:27,625 --> 00:05:29,910
+The early layers still run.
+
+91
+00:05:29,910 --> 00:05:33,685
+They are simply freed from rebuilding
+familiar phrases.
+
+92
+00:05:34,435 --> 00:05:36,795
+Third, it seems to pay off.
+
+93
+00:05:36,795 --> 00:05:41,524
+As reported, a twenty seven billion
+parameter model with Engram beat a
+
+94
+00:05:41,524 --> 00:05:46,480
+Mixture of Experts model with the
+same parameters and the same compute.
+
+95
+00:05:46,480 --> 00:05:50,542
+And DeepSeek V4.1 Flash
+carries one hundred and
+
+96
+00:05:50,542 --> 00:05:54,605
+ninety six billion
+parameters of Engram tables.
+
+97
+00:05:55,355 --> 00:05:57,465
+The tests pin this down.
+
+98
+00:05:57,465 --> 00:06:01,625
+The hash is deterministic and always
+inside the table.
+
+99
+00:06:01,625 --> 00:06:04,910
+The same phrase reads the same row
+anywhere.
+
+100
+00:06:04,910 --> 00:06:06,895
+Reads are sparse.
+
+101
+00:06:06,895 --> 00:06:09,870
+And Engram only ever adds to the stream.
+
+102
+00:06:10,620 --> 00:06:12,305
+Part two.
+
+103
+00:06:12,305 --> 00:06:16,855
+Multi-token prediction: draft ahead, and
+verify in one pass.
+
+104
+00:06:17,605 --> 00:06:19,840
+Recall episode zero.
+
+105
+00:06:19,840 --> 00:06:23,400
+Decoding one token is limited by memory.
+
+106
+00:06:23,400 --> 00:06:26,377
+Each pass spends its time
+reading every weight,
+
+107
+00:06:26,377 --> 00:06:29,260
+while the arithmetic
+units sit mostly idle.
+
+108
+00:06:29,260 --> 00:06:34,820
+So checking three or four tokens in that
+same pass costs almost nothing extra.
+
+109
+00:06:34,820 --> 00:06:39,645
+Multi-token prediction, or MTP, cashes in
+on exactly that.
+
+110
+00:06:40,395 --> 00:06:44,655
+Picture a fast junior writer and a careful
+senior editor.
+
+111
+00:06:44,655 --> 00:06:47,440
+The junior drafts the next few words.
+
+112
+00:06:47,440 --> 00:06:50,713
+The editor reads them all
+in one go, keeps the ones
+
+113
+00:06:50,713 --> 00:06:54,275
+they agree with, and fixes
+the first one they do not.
+
+114
+00:06:54,275 --> 00:06:58,850
+The editor's reading time is the expensive
+part, and it is spent once.
+
+115
+00:06:59,600 --> 00:07:01,735
+Step one: draft.
+
+116
+00:07:01,735 --> 00:07:05,795
+Small extra layers guess the next few
+tokens cheaply.
+
+117
+00:07:05,795 --> 00:07:09,330
+DeepSeek V3 uses one extra layer.
+
+118
+00:07:09,330 --> 00:07:12,405
+The StepFun Step 5 preview uses three.
+
+119
+00:07:13,155 --> 00:07:15,390
+Step two: verify.
+
+120
+00:07:15,390 --> 00:07:20,275
+The main model runs one pass over the
+context plus all the drafts.
+
+121
+00:07:20,275 --> 00:07:25,235
+Because attention is causal, each position
+only sees what came before it.
+
+122
+00:07:25,235 --> 00:07:28,172
+So that one pass gives
+the main model's own
+
+123
+00:07:28,172 --> 00:07:31,110
+prediction after every
+prefix, all at once.
+
+124
+00:07:31,860 --> 00:07:37,120
+Step three: accept drafts for as long as
+they match the main model's predictions.
+
+125
+00:07:37,120 --> 00:07:40,920
+Step four: at the first mismatch,
+throw away that draft and
+
+126
+00:07:40,920 --> 00:07:45,330
+everything after it, and write the
+main model's own token instead.
+
+127
+00:07:45,330 --> 00:07:50,280
+If every draft matched, the main model
+adds one bonus token of its own.
+
+128
+00:07:51,030 --> 00:07:55,765
+Let us watch a real run of the project's
+speculative decode function.
+
+129
+00:07:55,765 --> 00:07:59,350
+The toy draft here is wrong at every sixth
+position.
+
+130
+00:07:59,350 --> 00:08:03,700
+In pass one, all three drafts are
+right, so we keep them and the
+
+131
+00:08:03,700 --> 00:08:07,735
+main model adds a bonus token:
+four tokens from one pass.
+
+132
+00:08:07,735 --> 00:08:10,995
+In pass two, the second draft is wrong.
+
+133
+00:08:10,995 --> 00:08:14,436
+We keep the first, the main
+model writes its own token
+
+134
+00:08:14,436 --> 00:08:17,655
+in place of the mistake,
+and that pass writes 2.
+
+135
+00:08:17,655 --> 00:08:20,155
+And so on, pass after pass.
+
+136
+00:08:20,905 --> 00:08:22,490
+Add it up.
+
+137
+00:08:22,490 --> 00:08:28,375
+16 tokens in 5 passes, where one token per
+pass would have taken 16.
+
+138
+00:08:28,375 --> 00:08:31,740
+And the text is exactly what
+normal decoding writes,
+
+139
+00:08:31,740 --> 00:08:35,300
+because every kept token was
+checked by the main model.
+
+140
+00:08:36,050 --> 00:08:40,710
+The guide's figure runs the same machinery
+for 24 tokens.
+
+141
+00:08:40,710 --> 00:08:44,860
+Normal decoding needs 24 passes, one per
+token.
+
+142
+00:08:45,610 --> 00:08:50,870
+With three drafts per pass, it needs only
+6, and the output is identical.
+
+143
+00:08:50,870 --> 00:08:54,245
+Each colour run is one pass of the main
+model.
+
+144
+00:08:54,995 --> 00:08:57,605
+Zoom in on the first two passes.
+
+145
+00:08:57,605 --> 00:09:02,137
+This draft is wrong at every fourth
+position, but with three drafts per
+
+146
+00:09:02,137 --> 00:09:06,190
+pass, that fourth slot always falls
+to the main model itself.
+
+147
+00:09:06,190 --> 00:09:08,742
+So the three darker
+squares are accepted
+
+148
+00:09:08,742 --> 00:09:11,900
+drafts, and the lighter
+one is the bonus token.
+
+149
+00:09:11,900 --> 00:09:14,625
+Every pass writes four, the best case.
+
+150
+00:09:15,375 --> 00:09:17,485
+That is the key property.
+
+151
+00:09:17,485 --> 00:09:21,595
+Drafts change how many passes it takes,
+never what gets written.
+
+152
+00:09:21,595 --> 00:09:25,095
+A bad draft only costs speed, never
+quality.
+
+153
+00:09:25,845 --> 00:09:28,330
+How much do we gain on average?
+
+154
+00:09:28,330 --> 00:09:33,290
+If each draft is right with chance p, the
+first draft counts with chance p.
+
+155
+00:09:33,290 --> 00:09:37,800
+The second only counts if the first was
+also right, so p squared.
+
+156
+00:09:37,800 --> 00:09:39,860
+The third, p cubed.
+
+157
+00:09:39,860 --> 00:09:43,402
+Add one for the token the
+main model always writes,
+
+158
+00:09:43,402 --> 00:09:46,735
+and we get one plus p plus
+p squared, and so on.
+
+159
+00:09:47,485 --> 00:09:49,270
+Some numbers.
+
+160
+00:09:49,270 --> 00:09:53,703
+One draft that is right eighty
+five percent of the time gives
+
+161
+00:09:53,703 --> 00:09:58,005
+one plus point eight five,
+which is 1.85 tokens per pass.
+
+162
+00:09:58,005 --> 00:10:02,140
+Three drafts at eighty five percent give
+3.19.
+
+163
+00:10:02,140 --> 00:10:06,315
+And three perfect drafts give 4, the best
+case we just saw.
+
+164
+00:10:07,065 --> 00:10:09,250
+Here is the whole picture.
+
+165
+00:10:09,250 --> 00:10:13,260
+The horizontal axis is the chance each
+draft is right.
+
+166
+00:10:13,260 --> 00:10:17,495
+The vertical axis is tokens written per
+main-model pass.
+
+167
+00:10:17,495 --> 00:10:20,405
+Each curve is a different number of
+drafts.
+
+168
+00:10:20,405 --> 00:10:23,555
+More drafts help only when they are
+usually right.
+
+169
+00:10:24,305 --> 00:10:28,213
+The shaded band is DeepSeek
+V3's reported acceptance,
+
+170
+00:10:28,213 --> 00:10:31,765
+eighty five to ninety
+percent, with one draft.
+
+171
+00:10:31,765 --> 00:10:35,912
+That gives 1.85 to 1.90 tokens
+per pass, the roughly one
+
+172
+00:10:35,912 --> 00:10:39,540
+point eight times speed-up
+quoted in the chapter.
+
+173
+00:10:40,290 --> 00:10:42,625
+The tests check every claim.
+
+174
+00:10:42,625 --> 00:10:46,185
+A correct prefix is accepted, then
+corrected.
+
+175
+00:10:46,185 --> 00:10:49,595
+The output is identical to greedy
+decoding.
+
+176
+00:10:49,595 --> 00:10:53,655
+Three perfect drafts write forty tokens in
+ten passes.
+
+177
+00:10:53,655 --> 00:10:56,990
+Useless drafts cost no extra passes.
+
+178
+00:10:56,990 --> 00:11:01,215
+And DeepSeek V3's acceptance gives about
+one point eight.
+
+179
+00:11:01,965 --> 00:11:03,650
+Part three.
+
+180
+00:11:03,650 --> 00:11:07,025
+Diffusion: fill a whole block of text at
+once.
+
+181
+00:11:07,775 --> 00:11:12,535
+Every model so far writes left to right,
+one token after another.
+
+182
+00:11:12,535 --> 00:11:16,018
+Diffusion text models, like
+Google's Gemini Diffusion
+
+183
+00:11:16,018 --> 00:11:19,070
+and Diffusion Gemma, do
+something different.
+
+184
+00:11:19,070 --> 00:11:22,444
+They start from a canvas of
+two hundred and fifty six
+
+185
+00:11:22,444 --> 00:11:25,945
+mask placeholders, and refine
+the whole canvas at once.
+
+186
+00:11:26,695 --> 00:11:28,605
+Think of a crossword.
+
+187
+00:11:28,605 --> 00:11:30,740
+You do not fill it in order.
+
+188
+00:11:30,740 --> 00:11:33,494
+You write the answers you
+are sure of first, and
+
+189
+00:11:33,494 --> 00:11:36,350
+each filled square makes
+its neighbours easier.
+
+190
+00:11:36,350 --> 00:11:38,900
+Diffusion fills text the same way.
+
+191
+00:11:39,650 --> 00:11:44,085
+Step one: predict a token for every masked
+position at once.
+
+192
+00:11:44,085 --> 00:11:46,395
+That is one forward pass.
+
+193
+00:11:46,395 --> 00:11:49,226
+Step two: keep only the
+predictions the model
+
+194
+00:11:49,226 --> 00:11:52,120
+is most sure about, and
+leave the rest masked.
+
+195
+00:11:52,870 --> 00:11:56,180
+Step three: repeat until the canvas is
+full.
+
+196
+00:11:56,180 --> 00:11:59,740
+Diffusion Gemma uses up to forty eight
+steps.
+
+197
+00:11:59,740 --> 00:12:02,669
+Step four: commit the
+finished canvas to the
+
+198
+00:12:02,669 --> 00:12:05,265
+KV cache, and start on
+the next canvas.
+
+199
+00:12:06,015 --> 00:12:12,475
+Here is a real run of the project's masked
+diffusion decoder: 32 slots, 8 passes.
+
+200
+00:12:12,475 --> 00:12:15,381
+In each pass, the model
+predicts every masked
+
+201
+00:12:15,381 --> 00:12:18,060
+slot, and the bars show
+how sure it is.
+
+202
+00:12:18,060 --> 00:12:21,920
+The gold bars are the 4 surest, and those
+get filled.
+
+203
+00:12:21,920 --> 00:12:26,838
+In this toy model a slot becomes surer
+when a neighbour is already filled, and
+
+204
+00:12:26,838 --> 00:12:31,980
+it slightly prefers earlier slots, so the
+canvas happens to fill from the left.
+
+205
+00:12:31,980 --> 00:12:34,530
+A filled slot is never un-filled.
+
+206
+00:12:35,280 --> 00:12:38,440
+Here is the same run as the guide draws
+it.
+
+207
+00:12:38,440 --> 00:12:41,525
+Each row is the canvas after one pass.
+
+208
+00:12:41,525 --> 00:12:46,825
+Grey means masked, dark means filled in
+that pass, and light means filled earlier.
+
+209
+00:12:47,575 --> 00:12:52,660
+In step one, every slot is masked, so no
+slot has a filled neighbour.
+
+210
+00:12:52,660 --> 00:12:55,410
+The model keeps its 4 surest guesses.
+
+211
+00:12:56,160 --> 00:12:59,969
+In step two, the slots next to
+those filled ones have become
+
+212
+00:12:59,969 --> 00:13:03,620
+the surest, so the next 4 are
+filled right beside them.
+
+213
+00:13:03,620 --> 00:13:06,870
+And the earlier tokens stay exactly as
+they were.
+
+214
+00:13:07,620 --> 00:13:10,455
+By step 8, the whole canvas is full.
+
+215
+00:13:10,455 --> 00:13:13,928
+That is 32 tokens in 8
+passes, 4 tokens per
+
+216
+00:13:13,928 --> 00:13:17,805
+forward pass, where left
+to right would need 32.
+
+217
+00:13:18,555 --> 00:13:21,090
+Real systems go much further.
+
+218
+00:13:21,090 --> 00:13:26,013
+Google reports fifteen to twenty
+tokens per forward pass, and over one
+
+219
+00:13:26,013 --> 00:13:30,865
+thousand one hundred tokens per
+second for a single user on one H100.
+
+220
+00:13:31,615 --> 00:13:33,375
+And the tests.
+
+221
+00:13:33,375 --> 00:13:40,385
+Diffusion fills the whole canvas in few
+passes: 256 tokens in 16 passes.
+
+222
+00:13:40,385 --> 00:13:44,695
+Each step keeps the surest tokens and
+never un-fills one.
+
+223
+00:13:44,695 --> 00:13:48,345
+And the decoder checks that the number of
+steps makes sense.
+
+224
+00:13:49,095 --> 00:13:51,680
+Notice where these three ideas sit.
+
+225
+00:13:51,680 --> 00:13:55,865
+Engram changes the entrance, by looking up
+whole phrases.
+
+226
+00:13:55,865 --> 00:13:59,850
+Multi-token prediction and diffusion
+change the exit.
+
+227
+00:13:59,850 --> 00:14:03,241
+Both write more than one
+token per expensive pass,
+
+228
+00:14:03,241 --> 00:14:06,700
+which is exactly what a
+memory-bound decoder needs.
+
+229
+00:14:07,450 --> 00:14:09,285
+Let us recap.
+
+230
+00:14:09,285 --> 00:14:12,978
+Engram hashes the last two
+and three tokens to rows of
+
+231
+00:14:12,978 --> 00:14:16,467
+big tables, reads one row
+per table, and adds it to
+
+232
+00:14:16,467 --> 00:14:20,320
+the stream through a gate:
+memory becomes conditional.
+
+233
+00:14:20,320 --> 00:14:25,302
+Multi-token prediction drafts ahead
+and verifies in one pass, writing
+
+234
+00:14:25,302 --> 00:14:30,155
+one plus p plus p squared tokens
+per pass, with identical output.
+
+235
+00:14:30,155 --> 00:14:34,980
+And diffusion fills a whole block over a
+few passes, surest tokens first.
+
+236
+00:14:35,730 --> 00:14:39,463
+Next time, we put every swap
+of this course side by side,
+
+237
+00:14:39,463 --> 00:14:43,290
+and see which ones today's
+frontier models actually use.
+
+238
+00:14:43,290 --> 00:14:44,840
+See you there.
