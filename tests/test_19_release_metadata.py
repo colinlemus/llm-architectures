@@ -193,7 +193,8 @@ def test_every_third_party_import_is_declared_in_pyproject():
     core = requirement_names(project["dependencies"])
     everything = core.union(*(requirement_names(v) for v in project["optional-dependencies"].values()))
     files = python_files()
-    not_third_party = set(sys.stdlib_module_names) | local_module_names(files)
+    # tomllib joined the standard library in 3.11; on 3.10 this file falls back to tomli (declared in dev).
+    not_third_party = set(sys.stdlib_module_names) | {"tomllib"} | local_module_names(files)
     missing = []
     for path in files:
         rel = path.relative_to(ROOT).as_posix()
